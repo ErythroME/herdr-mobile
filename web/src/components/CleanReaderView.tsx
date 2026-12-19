@@ -1085,8 +1085,8 @@ function GoalSummary({ goal }: { goal: NonNullable<PaneInfo['goal']> }) {
     : minutes ? minutes + 'm' : '<1m';
   return (
     <details className="group mt-[calc(var(--safe-top-effective,0px)+2.75rem)] max-h-[38%] shrink-0 overflow-y-auto border-b border-line bg-canvas sm:mt-12">
-      <summary className="mx-auto flex min-h-10 max-w-3xl cursor-pointer list-none items-center gap-2 px-4 text-[13px] text-body [&::-webkit-details-marker]:hidden">
-        <Flag aria-hidden className={goal.status === 'active' || goal.status === 'complete' ? 'h-3.5 w-3.5 shrink-0 text-accent' : 'h-3.5 w-3.5 shrink-0 text-amber-700'} />
+      <summary className="mx-auto flex min-h-10 max-w-3xl cursor-pointer list-none items-center gap-2 pr-4 pl-5 text-[13px] text-body sm:pl-6 [&::-webkit-details-marker]:hidden">
+        <Flag aria-hidden className={`h-4 w-4 shrink-0 ${goal.status === 'active' || goal.status === 'complete' ? 'text-accent' : 'text-amber-700'}`} />
         <span className="shrink-0 font-medium">{label}</span>
         <span className="min-w-0 flex-1 truncate group-open:invisible">{goal.objective}</span>
         <span className="shrink-0 tabular-nums text-muted">{elapsed}</span>

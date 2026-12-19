@@ -722,7 +722,7 @@ export function App() {
           try {
             const notif = new Notification(`Herdr · ${nextStatus === 'blocked' ? 'Input needed' : 'Done'}`, {
               body,
-              icon: '/icon.svg',
+              icon: '/herdr-192.png',
               tag: `herdr-${pane.pane_id}`,
             });
             notif.onclick = () => {
@@ -1325,7 +1325,7 @@ export function App() {
                 }}
                 hidden={desktopControls}
                 aria-label="Back to sessions"
-                className="flex h-10 w-9 shrink-0 items-center justify-center rounded-xl text-body transition-colors hover:bg-zinc-100 active:scale-95"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-body transition-colors hover:bg-zinc-100 active:scale-95"
               >
                 <ChevronLeft className="h-5 w-5" />
               </button>

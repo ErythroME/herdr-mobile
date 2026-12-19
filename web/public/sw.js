@@ -1,11 +1,13 @@
-const CACHE_NAME = 'herdr-pwa-v3';
+const CACHE_NAME = 'herdr-pwa-v4';
+const APP_ASSETS = ['/manifest.webmanifest', '/icon.svg', '/apple-touch-icon.png',
+  '/herdr-192.png', '/herdr-512.png', '/herdr-maskable-512.png'];
 const NAV_CACHE = 'herdr-nav-v1';
 const PENDING_NAV_KEY = '/__herdr_pending_nav';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/manifest.webmanifest', '/icon.svg'])).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS)).catch(() => {})
   );
 });
 
@@ -50,7 +52,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response.ok && (url.pathname.startsWith('/assets/') || url.pathname === '/icon.svg')) {
+        if (response.ok && (url.pathname.startsWith('/assets/') || APP_ASSETS.includes(url.pathname))) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
         }
@@ -90,7 +92,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      icon: '/icon.svg',
+      icon: '/herdr-192.png',
       badge: '/icon.svg',
       tag,
       renotify: true,

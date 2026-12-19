@@ -873,7 +873,9 @@ async function runSuite1(browser) {
     await waitFor(() => Boolean(acceptSend), { label: 'retry is in flight' });
     await composer.fill('next draft');
     acceptSend();
-    await page.getByText('Sent to Herdr', { exact: true }).waitFor();
+    await waitFor(() => send.isEnabled(), { label: 'new draft can be sent after the previous ACK' });
+    assert.ok(await send.locator('svg.lucide-arrow-up').isVisible());
+    assert.equal(await page.locator('.reply-tools span:not(.sr-only)').filter({ hasText: 'Sent to Herdr' }).count(), 0);
     assert.equal(await composer.inputValue(), 'next draft', 'Acknowledging an older message must not erase new edits');
     client.promptAgent = async () => {};
     await send.click();
@@ -2680,9 +2682,11 @@ async function runSuite6(browser) {
       const input = main2.locator('textarea');
       await input.fill('hello codex');
       await main2.getByRole('button', { name: 'Send message', exact: true }).click();
-      const pending = main2.getByText('Sent to Herdr · Waiting for Codex');
+      const sendButton = main2.getByRole('button', { name: 'Send message', exact: true });
+      const pending = sendButton.locator('svg.lucide-clock');
       await pending.waitFor({ timeout: 5000 });
-      await input.fill('next unsent edit');
+      const waitingBox = await sendButton.boundingBox();
+      assert.equal(await main2.getByText('Sent to Herdr', { exact: true }).count(), 0);
       const appendPrompt = (text) => fs.appendFileSync(codexFile, JSON.stringify({
         timestamp: new Date().toISOString(), type: 'response_item',
         payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] },
@@ -2691,9 +2695,13 @@ async function runSuite6(browser) {
       await main2.getByText('different desktop message', { exact: true }).waitFor({ timeout: 5000 });
       assert.ok(await pending.isVisible());
       appendPrompt('hello codex');
-      await main2.getByText('Codex received', { exact: true }).waitFor({ timeout: 5000 });
+      await sendButton.locator('svg.lucide-check').waitFor({ timeout: 5000 });
+      assert.deepEqual(await sendButton.boundingBox(), waitingBox, 'Receipt must not shift the send button');
       assert.equal(await pending.count(), 0);
-      assert.equal(await input.inputValue(), 'next unsent edit');
+      assert.equal(await main2.locator('.reply-tools span:not(.sr-only)').filter({ hasText: 'Codex received' }).count(), 0);
+      await input.fill('next unsent edit');
+      assert.ok(await sendButton.locator('svg.lucide-arrow-up').isVisible());
+      assert.ok(await sendButton.isEnabled());
 
       // Pressing on a session card starts fetching its transcript before the tap lands.
       await main2.getByRole('button', { name: 'Back to sessions' }).click();

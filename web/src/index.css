@@ -346,5 +346,6 @@
   }
   .reply-box { border-radius: 18px; background: #fff; box-shadow: none; }
   .reply-tools button { min-height: 38px; min-width: 36px; }
+  .reply-tools .reply-send { width: 38px; }
   .reply-box textarea::placeholder { color: var(--color-muted); }
 }

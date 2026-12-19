@@ -12,6 +12,7 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  Clock,
   CornerDownLeft,
   Cpu,
   Keyboard,
@@ -991,6 +992,12 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
       ? 'bg-rose-500/15 text-rose-800'
       : 'bg-emerald-500/15 text-emerald-800';
 
+    const waiting = isAgentChatContext && receipt && !codexQueued && !late && !draft.sendError;
+    const confirmed = sentFeedback === 'Codex received' || sentFeedback === 'Sent to Herdr';
+    // A new draft always gets the send arrow, even if the last receipt just arrived.
+    const showReceipt = !canSend && !sending && !draft.sendError && !codexQueued && !receipt && confirmed;
+    const showClock = !canSend && !sending && waiting;
+
     const modeToggleButton = canUseLiveMode ? (
       <button
         type="button"
@@ -1010,19 +1017,17 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     return (
       <div className="shrink-0 border-t border-line bg-canvas/95 px-3 pt-2 pb-[var(--composer-safe-bottom,max(0.6rem,env(safe-area-inset-bottom)))] backdrop-blur-xl">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-          {codexQueued && isAgentChatContext && (
+          {draft.sendError || (feedbackFailed && isAgentChatContext) ? (
+            <p role="alert" className="px-1 text-xs text-rose-800">{draft.sendError || sentFeedback}</p>
+          ) : codexQueued && isAgentChatContext ? (
             <p role="status" className="px-1 text-xs text-muted">
               Message queued. Codex will read it after the current tool finishes.
             </p>
-          )}
-          {receipt && !codexQueued && isAgentChatContext && !draft.sendError && (
+          ) : receipt && late && isAgentChatContext ? (
             <p role="status" className="px-1 text-xs text-muted">
-              {late ? 'Codex receipt unconfirmed. Check before resending.' : 'Sent to Herdr · Waiting for Codex'}
+              Codex receipt unconfirmed. Check before resending.
             </p>
-          )}
-          {draft.sendError && (
-            <p role="alert" className="px-1 text-xs text-rose-800">{draft.sendError}</p>
-          )}
+          ) : null}
 
           {/* Horizontally Scrollable Quick Keys Bar */}
           {showQuickKeys && (
@@ -1381,11 +1386,16 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
-                    {sentFeedback && (
+                    {sentFeedback && !isAgentChatContext && (
                       <span
                         className={`pointer-events-none shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${feedbackBadgeClass}`}
                       >
                         {sentFeedback}
+                      </span>
+                    )}
+                    {isAgentChatContext && (
+                      <span role="status" className="sr-only">
+                        {sending ? 'Sending' : waiting ? 'Waiting for Codex' : !feedbackFailed && sentFeedback}
                       </span>
                     )}
                     <button
@@ -1393,9 +1403,16 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                       onClick={() => void handleSubmit()}
                       disabled={!canSend}
                       aria-label="Send message"
-                      className="reply-send flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-all hover:bg-emerald-900 active:scale-90 disabled:bg-zinc-200 disabled:text-muted"
+                      className={`reply-send flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors enabled:active:scale-95 ${
+                        canSend || sending || showReceipt
+                          ? 'bg-accent text-white enabled:hover:bg-emerald-900'
+                          : showClock ? 'bg-reply text-accent' : 'bg-zinc-200 text-muted'
+                      }`}
                     >
-                      {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4 stroke-[2.5]" />}
+                      {sending ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
+                        : showClock ? <Clock className="h-4 w-4" />
+                        : showReceipt ? <Check className="h-4 w-4 stroke-[2.5]" />
+                        : <ArrowUp className="h-4 w-4 stroke-[2.5]" />}
                     </button>
                   </div>
                 </div>

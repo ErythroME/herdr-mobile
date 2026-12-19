@@ -12,9 +12,11 @@
     <meta name="apple-mobile-web-app-title" content="Herdr" />
     <meta name="theme-color" content="#fafaf8" />
     <title>Herdr</title>
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="manifest" href="/manifest.webmanifest?v=34de84a" crossorigin="use-credentials" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <!-- Home Screen may fetch icons without the private tunnel's login cookie. -->
+    <link rel="apple-touch-icon" sizes="180x180" referrerpolicy="no-referrer"
+      href="https://raw.githubusercontent.com/ErythroME/herdr-mobile/34de84adb1e9b44ff9bdeabb8ac461b83946e045/web/public/apple-touch-icon.png" />
   </head>
   <body class="bg-canvas text-ink antialiased selection:bg-emerald-500/30 selection:text-emerald-800">
     <div id="root"></div>

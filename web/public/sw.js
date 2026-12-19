@@ -1,5 +1,5 @@
-const CACHE_NAME = 'herdr-pwa-v4';
-const APP_ASSETS = ['/manifest.webmanifest', '/icon.svg', '/apple-touch-icon.png',
+const CACHE_NAME = 'herdr-pwa-v5';
+const APP_ASSETS = ['/manifest.webmanifest?v=34de84a', '/icon.svg', '/apple-touch-icon.png',
   '/herdr-192.png', '/herdr-512.png', '/herdr-maskable-512.png'];
 const NAV_CACHE = 'herdr-nav-v1';
 const PENDING_NAV_KEY = '/__herdr_pending_nav';
@@ -52,7 +52,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response.ok && (url.pathname.startsWith('/assets/') || APP_ASSETS.includes(url.pathname))) {
+        if (response.ok && (url.pathname.startsWith('/assets/') || APP_ASSETS.includes(url.pathname + url.search))) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
         }

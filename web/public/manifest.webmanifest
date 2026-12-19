@@ -10,17 +10,17 @@
   "scope": "/",
   "icons": [
     {
-      "src": "/herdr-192.png",
+      "src": "https://raw.githubusercontent.com/ErythroME/herdr-mobile/34de84adb1e9b44ff9bdeabb8ac461b83946e045/web/public/herdr-192.png",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "/herdr-512.png",
+      "src": "https://raw.githubusercontent.com/ErythroME/herdr-mobile/34de84adb1e9b44ff9bdeabb8ac461b83946e045/web/public/herdr-512.png",
       "sizes": "512x512",
       "type": "image/png"
     },
     {
-      "src": "/herdr-maskable-512.png",
+      "src": "https://raw.githubusercontent.com/ErythroME/herdr-mobile/34de84adb1e9b44ff9bdeabb8ac461b83946e045/web/public/herdr-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

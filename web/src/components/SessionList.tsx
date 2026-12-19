@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type {
   AgentInfo,
+  AgentStatus,
   HerdrSnapshot,
   MachineSummary,
   PaneInfo,
@@ -40,7 +41,23 @@ import {
   getStatusMeta,
   paneMatchesQuery,
 } from '../utils/format';
+import { useDesktopControls } from '../hooks/useDesktopControls';
 import { SessionActionSheet } from './SessionActionSheet';
+
+// Herdr Radar's text symbols work without a terminal icon font.
+const agentMarks: Record<string, string> = {
+  codex: 'Λ', claude: '§', copilot: '⊙', gemini: '✦', opencode: '◇', pi: 'π',
+  cursor: '◆', cline: '∇', deepseek: '≋', qwen: 'Ϙ', kiro: 'Ω',
+};
+
+// Match Herdr Radar's idle tiers. No timestamp means normal idle, not stale.
+function titleActivity(status: AgentStatus, lastUsedTs: number) {
+  if (status !== 'idle' || !lastUsedTs) return status;
+  const ageMinutes = (Date.now() - lastUsedTs) / 60_000;
+  if (ageMinutes <= 15) return 'fresh';
+  if (ageMinutes >= 120) return 'stale';
+  return 'idle';
+}
 
 interface SessionListProps {
   snapshot: HerdrSnapshot | null;
@@ -65,7 +82,7 @@ interface SessionListProps {
   onOpenTunnel: () => void;
   onOpenNewModal: (workspaceId?: string) => void;
   onOpenNotifications: () => void;
-  onOpenRawTui?: () => void;
+  onOpenRawTui?: (paneId?: string) => void;
   /** A finger has rested on a session's card: start fetching its transcript before the tap lands. */
   onPrefetchPane?: (paneId: string) => void;
 }
@@ -102,6 +119,7 @@ export function SessionList({
   onOpenRawTui,
   onPrefetchPane,
 }: SessionListProps) {
+  const desktopControls = useDesktopControls();
   const [filter, setFilter] = useState<SessionFilter>('all');
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>('all');
   const [groupByWorkspace, setGroupByWorkspace] = useState<boolean>(() => {
@@ -190,6 +208,14 @@ export function SessionList({
     });
     return () => window.cancelAnimationFrame(id);
   }, [searchOpen]);
+
+  // A desktop selection must not silently limit the mobile feed.
+  useEffect(() => {
+    if (!desktopControls) {
+      setFilter('all');
+      setSelectedWorkspaceId('all');
+    }
+  }, [desktopControls]);
 
   // Reset workspace/action state cleanly on machine switch
   useEffect(() => {
@@ -544,10 +570,17 @@ export function SessionList({
 
   const defaultNewWorkspaceId = selectedWorkspaceId !== 'all' ? selectedWorkspaceId : undefined;
   const showArchivedPill = counts.archived > 0 || filter === 'archived';
-  const showGroupHeaders = selectedWorkspaceId === 'all' && groupByWorkspace;
+  const showGroupHeaders = desktopControls && selectedWorkspaceId === 'all' && groupByWorkspace;
   const showFlatWorkspacePill =
-    selectedWorkspaceId === 'all' && !groupByWorkspace && workspaces.length > 1;
+    selectedWorkspaceId === 'all' && !showGroupHeaders && workspaces.length > 1;
   const isSearchActive = searchOpen || query.length > 0;
+
+  const showAgentMarks = useMemo(() => {
+    if (desktopControls || filteredPanes.length < 2) return false;
+    const brandOf = (pane: PaneInfo) => getAgentMeta(pane, tabsById.get(pane.tab_id)).brand;
+    const first = brandOf(filteredPanes[0]);
+    return filteredPanes.some((pane) => brandOf(pane) !== first);
+  }, [desktopControls, filteredPanes, tabsById]);
 
   const renderCard = (pane: PaneInfo) => {
     const tab = tabsById.get(pane.tab_id);
@@ -579,161 +612,181 @@ export function SessionList({
         onContextMenu={(e) => handleCardContextMenu(pane.pane_id, e)}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
-          if (e.key === 'Enter' || e.key === ' ') {
+          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+            e.preventDefault();
+            setActionPaneId(pane.pane_id);
+          } else if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             onSelectPane(pane.pane_id);
           }
         }}
-        className={`group relative flex w-full cursor-pointer flex-col gap-2 rounded-2xl border p-3.5 text-left transition-all select-none [-webkit-touch-callout:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/50 active:scale-[0.99] ${
+        aria-description={desktopControls ? undefined : [agent.label, status.label].join(', ')}
+        data-activity={desktopControls ? undefined : isArchivedView ? 'archived' : titleActivity(status.status, lastUsedTs)}
+        className={`session-row group relative flex w-full cursor-pointer flex-col gap-2 rounded-2xl border p-3.5 text-left transition-all select-none [-webkit-touch-callout:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/50 active:scale-[0.99] ${
           isArchivedView
             ? isSelected
-              ? 'border-white/20 bg-white/[0.05] opacity-95'
-              : 'border-white/[0.06] bg-[#0e0e12] opacity-80 hover:border-white/15 hover:opacity-100'
+              ? 'border-line bg-subtle opacity-95'
+              : 'border-line bg-subtle opacity-80 hover:border-zinc-300 hover:opacity-100'
             : isSelected
-              ? 'border-white/20 bg-white/[0.06] shadow-[0_0_0_1px_rgba(255,255,255,0.05)]'
+              ? 'border-line bg-subtle'
               : pane.agent_status === 'blocked'
-                ? 'border-amber-500/25 bg-[#121110] hover:border-amber-400/40'
-                : 'border-white/[0.07] bg-[#111115] hover:border-white/15 hover:bg-[#15151a]'
+                ? 'border-amber-500/25 bg-white hover:border-amber-400/40'
+                : 'border-line bg-white hover:border-zinc-300 hover:bg-subtle'
         }`}
       >
-        {isSelected && (
-          <span className="absolute top-3.5 bottom-3.5 left-0 w-0.5 rounded-r-full bg-emerald-400" />
+        {desktopControls && isSelected && (
+          <span className="absolute hidden md:block top-3.5 bottom-3.5 left-0 w-0.5 rounded-r-full bg-emerald-400" />
         )}
 
-        {/* Top Row: Clear Tab/Session Title + Status Badge + Quick Actions */}
-        <div className="flex items-start justify-between gap-2">
+        <div className="session-heading flex items-start justify-between gap-2">
+          {showAgentMarks && (
+            <span aria-hidden="true" title={agent.label} className="w-4 shrink-0 text-center text-sm font-medium text-muted">
+              {agentMarks[agent.brand] ?? agent.label.slice(0, 1)}
+            </span>
+          )}
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[15.5px] font-semibold tracking-tight text-zinc-50">
+            <h3 className="truncate text-[15.5px] font-semibold tracking-tight text-ink">
               {display.title}
             </h3>
-            {display.subtitle && (
-              <p className="mt-0.5 truncate text-[12px] font-medium text-zinc-400">
+            {desktopControls && display.subtitle && (
+              <p className="hidden md:block mt-0.5 truncate text-[12px] font-medium text-muted">
                 {display.subtitle}
               </p>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1 pt-0.5">
-            {isArchivedView ? (
-              <button
-                type="button"
-                onTouchStart={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  clearLongPress();
-                  void onArchivePane(pane, false);
-                }}
-                aria-label={`Restore ${display.title}`}
-                className="inline-flex h-7 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 text-[11px] font-semibold text-emerald-200 transition-all hover:border-emerald-400/50 hover:bg-emerald-500/20 active:scale-95"
-              >
-                <ArchiveRestore className="h-3 w-3" />
-                <span>Restore</span>
-              </button>
-            ) : status.status === 'blocked' ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-300">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
-                Input
-              </span>
-            ) : status.status === 'working' ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-medium text-emerald-300">
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          {!desktopControls && relativeTime && !isArchivedView && (
+            <time className="shrink-0 text-xs text-muted" dateTime={new Date(lastUsedTs).toISOString()}>
+              {relativeTime}
+            </time>
+          )}
+          {(desktopControls || isArchivedView) && (
+            <div className="flex shrink-0 items-center gap-1 pt-0.5">
+              {isArchivedView ? (
+                <button
+                  type="button"
+                  onTouchStart={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clearLongPress();
+                    void onArchivePane(pane, false);
+                  }}
+                  aria-label={`Restore ${display.title}`}
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 text-[11px] font-semibold text-emerald-800 transition-all hover:border-emerald-400/50 hover:bg-emerald-500/20 active:scale-95"
+                >
+                  <ArchiveRestore className="h-3 w-3" />
+                  <span>Restore</span>
+                </button>
+              ) : status.status === 'blocked' ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+                  Input
                 </span>
-                Working
-              </span>
-            ) : status.status === 'done' ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-medium text-emerald-300">
-                <Check className="h-3 w-3 stroke-[2.5]" />
-                Done
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-1 py-0.5 text-[10.5px] text-zinc-500">
-                <span className={`h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
-                {status.shortLabel}
+              ) : status.status === 'working' ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-medium text-emerald-800">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  </span>
+                  Working
+                </span>
+              ) : status.status === 'done' ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-medium text-emerald-800">
+                  <Check className="h-3 w-3 stroke-[2.5]" />
+                  Done
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-1 py-0.5 text-[10.5px] text-muted">
+                  <span className={`h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
+                  {status.shortLabel}
+                </span>
+              )}
+
+              {desktopControls && (
+                <button
+                  type="button"
+                  onTouchStart={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clearLongPress();
+                    setActionPaneId(pane.pane_id);
+                  }}
+                  aria-label={`Actions for ${display.title}`}
+                  title="Session actions"
+                  className="hidden md:flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-all hover:bg-zinc-100 hover:text-ink active:scale-95 md:opacity-55 md:group-hover:opacity-100"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {desktopControls && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${agent.badgeClass}`}
+            >
+              {agent.label}
+            </span>
+            {folder && (
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-line bg-subtle px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                <Folder className="h-3 w-3 shrink-0 text-muted" />
+                <span className="truncate">{folder}</span>
               </span>
             )}
-
-            <button
-              type="button"
-              onTouchStart={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                clearLongPress();
-                setActionPaneId(pane.pane_id);
-              }}
-              aria-label={`Actions for ${display.title}`}
-              title="Session actions"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 transition-all hover:bg-white/10 hover:text-zinc-100 active:scale-95 md:opacity-55 md:group-hover:opacity-100"
-            >
-              <MoreHorizontal className="h-4 w-4" />
-            </button>
+            {showFlatWorkspacePill && wsLabel && wsLabel !== folder && (
+              <span className="inline-flex max-w-[120px] items-center gap-1 rounded-md border border-violet-400/15 bg-violet-500/[0.08] px-1.5 py-0.5 text-[10.5px] font-medium text-violet-800">
+                <Layers className="h-2.5 w-2.5 shrink-0 text-violet-800" />
+                <span className="truncate">{wsLabel}</span>
+              </span>
+            )}
+            {tab?.number !== undefined && (
+              <span className="hidden md:inline rounded-md bg-subtle px-1.5 py-0.5 font-mono text-[10.5px] text-muted">
+                #{tab.number}
+              </span>
+            )}
+            {relativeTime && (
+              <span
+                title={new Date(lastUsedTs).toLocaleString()}
+                className="hidden md:inline ml-auto shrink-0 text-[10.5px] text-muted"
+              >
+                {relativeTime}
+              </span>
+            )}
           </div>
-        </div>
-
-        {/* Metadata Pills: Agent + Folder + Workspace Pill (Flat Recent) + Tab Number + Relative Time */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span
-            className={`inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${agent.badgeClass}`}
-          >
-            {agent.label}
-          </span>
-          {folder && (
-            <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-white/[0.06] bg-white/[0.035] px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
-              <Folder className="h-3 w-3 shrink-0 text-zinc-500" />
-              <span className="truncate">{folder}</span>
-            </span>
-          )}
-          {showFlatWorkspacePill && wsLabel && (
-            <span className="inline-flex max-w-[120px] items-center gap-1 rounded-md border border-violet-400/15 bg-violet-500/[0.08] px-1.5 py-0.5 text-[10.5px] font-medium text-violet-300/85">
-              <Layers className="h-2.5 w-2.5 shrink-0 text-violet-400/75" />
-              <span className="truncate">{wsLabel}</span>
-            </span>
-          )}
-          {tab?.number !== undefined && (
-            <span className="rounded-md bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10.5px] text-zinc-500">
-              #{tab.number}
-            </span>
-          )}
-          {relativeTime && (
-            <span
-              title={new Date(lastUsedTs).toLocaleString()}
-              className="ml-auto shrink-0 text-[10.5px] text-zinc-500"
-            >
-              {relativeTime}
-            </span>
-          )}
-        </div>
-
-        {/* 2-line Conversation Preview */}
-        {preview ? (
-          <p className="line-clamp-2 text-[13px] leading-[1.45] text-zinc-400">{preview}</p>
-        ) : (
-          <p className="text-[12.5px] text-zinc-600 italic">Ready for input</p>
         )}
+
+        {preview && (desktopControls || preview !== display.title) ? (
+          <p className={desktopControls ? 'line-clamp-2 text-[13px] leading-[1.45] text-muted' : 'truncate text-sm text-muted'}>
+            {preview}
+          </p>
+        ) : !preview && desktopControls ? (
+          <p className="text-[12.5px] text-muted italic">Ready for input</p>
+        ) : null}
       </div>
     );
   };
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#09090b] text-zinc-100">
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-canvas text-ink">
       {/* Unified Edge-to-Edge Scroll Container so cards glide smoothly under the frosted iOS header */}
       <div className="flex-1 overflow-x-hidden overflow-y-auto">
         {/* Compact Native iOS-style Frosted Sticky Header */}
-        <header className="ios-glass-header pt-safe sticky top-0 z-20 border-b border-white/[0.06] px-3.5 pb-2.5 sm:px-4">
+        <header className="inbox-header ios-glass-header pt-safe sticky top-0 z-20 border-b border-line px-3.5 pb-2.5 sm:px-4">
           {/* Top Row: Logo + Status | Search Toggle, Bell, Tunnel, + New */}
-          <div className="flex h-11 items-center justify-between gap-2 sm:h-12">
+          <div className="inbox-tools flex h-11 items-center justify-between gap-2 sm:h-12">
             <div className="flex min-w-0 items-center gap-2">
               <img
                 src="/icon.svg"
                 alt="Herdr"
-                className="h-7 w-7 shrink-0 rounded-lg border border-white/10 shadow-sm sm:h-8 sm:w-8"
+                className="h-7 w-7 shrink-0 rounded-lg border border-line shadow-sm sm:h-8 sm:w-8"
               />
               <div className="min-w-0">
-                <h1 className="truncate text-[15px] leading-tight font-semibold tracking-tight text-zinc-50 sm:text-[16px]">
+                <h1 className="truncate text-[15px] leading-tight font-semibold tracking-tight text-ink sm:text-[16px]">
                   Herdr
                 </h1>
-                <div className="flex items-center gap-1.5 text-[10.5px] leading-tight text-zinc-400">
+                <div className={`${!desktopControls && socketState === 'connected' && herdrConnected && !machineConnecting && !machineError ? 'hidden' : 'flex'} items-center gap-1.5 text-[10.5px] leading-tight text-muted`}>
                   <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${connectionDotClass}`} />
                   <span className="truncate">{connectionLabel}</span>
                 </div>
@@ -749,8 +802,8 @@ export function SessionList({
                 aria-pressed={isSearchActive}
                 className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-all active:scale-95 ${
                   isSearchActive
-                    ? 'border-violet-400/45 bg-violet-500/18 text-violet-200 shadow-[0_0_12px_rgba(139,92,246,0.18)]'
-                    : 'border-white/[0.08] bg-[#111114]/80 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
+                    ? 'border-violet-400/45 bg-violet-500/18 text-violet-800'
+                    : 'border-line bg-white/80 text-muted hover:border-zinc-300 hover:text-ink'
                 }`}
               >
                 <Search className="h-4 w-4" />
@@ -767,41 +820,43 @@ export function SessionList({
                 aria-label="Notifications"
                 className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all active:scale-95 ${
                   notificationsEnabled
-                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.18)]'
-                    : 'border-white/[0.08] bg-[#111114]/80 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
+                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800'
+                    : 'border-line bg-white/80 text-muted hover:border-zinc-300 hover:text-ink'
                 }`}
               >
                 <Bell className="h-4 w-4" />
                 {notificationsEnabled && (
-                  <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.9)]" />
+                  <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={onOpenTunnel}
-                title="Remote Access (DevTunnel)"
-                aria-label="Remote Tunnel"
-                className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all active:scale-95 ${
-                  tunnelActive
-                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.18)]'
-                    : 'border-white/[0.08] bg-[#111114]/80 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
-                }`}
-              >
-                <Globe className="h-4 w-4" />
-                {tunnelActive && (
-                  <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.9)]" />
-                )}
-              </button>
+              {desktopControls && (
+                <button
+                  type="button"
+                  onClick={onOpenTunnel}
+                  title="Remote Access (DevTunnel)"
+                  aria-label="Remote Tunnel"
+                  className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all active:scale-95 ${
+                    tunnelActive
+                      ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800'
+                      : 'border-line bg-white/80 text-muted hover:border-zinc-300 hover:text-ink'
+                  }`}
+                >
+                  <Globe className="h-4 w-4" />
+                  {tunnelActive && (
+                    <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  )}
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={() => onOpenNewModal(defaultNewWorkspaceId)}
                 aria-label="New Session"
-                className="flex h-9 items-center gap-1 rounded-xl bg-zinc-100 px-2.5 text-xs font-semibold text-zinc-950 shadow-sm transition-all hover:bg-white active:scale-95 sm:gap-1.5 sm:px-3"
+                className="flex h-9 items-center gap-1 rounded-xl bg-accent px-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-emerald-900 active:scale-95 sm:gap-1.5 sm:px-3"
               >
-                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                <span>New</span>
+                <Plus className="h-5 w-5 md:h-3.5 md:w-3.5 stroke-[2.5]" />
+                {desktopControls && <span>New</span>}
               </button>
             </div>
           </div>
@@ -809,7 +864,7 @@ export function SessionList({
           {/* Expandable Inline Search Input (16px on mobile to prevent iOS Safari zoom) */}
           {isSearchActive && (
             <div className="relative mt-2">
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -823,7 +878,7 @@ export function SessionList({
                   }
                 }}
                 placeholder="Search sessions, repos, messages…"
-                className="h-10 w-full rounded-xl border border-violet-400/30 bg-[#111115] pr-9 pl-9 text-[16px] text-zinc-100 placeholder:text-zinc-500 focus:border-violet-400/50 focus:outline-none sm:h-9 sm:text-[13px]"
+                className="h-10 w-full rounded-xl border border-violet-400/30 bg-white pr-9 pl-9 text-[16px] text-ink placeholder:text-muted focus:border-violet-400/50 focus:outline-none sm:h-9 sm:text-[13px]"
               />
               <button
                 type="button"
@@ -836,7 +891,7 @@ export function SessionList({
                   }
                 }}
                 aria-label={query ? 'Clear search' : 'Close search'}
-                className="absolute top-1/2 right-1.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
+                className="absolute top-1/2 right-1.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:bg-zinc-100 hover:text-ink"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -866,15 +921,15 @@ export function SessionList({
 
                 const pillClass = isActive
                   ? machine.isLocal
-                    ? 'border-zinc-200/80 bg-zinc-100 text-zinc-950 shadow-sm'
-                    : 'border-sky-400/50 bg-sky-500/18 text-sky-100 shadow-[0_0_0_1px_rgba(56,189,248,0.18)]'
-                  : 'border-white/[0.08] bg-[#111115] text-zinc-400 hover:border-white/15 hover:text-zinc-200';
+                    ? 'border-accent/80 bg-accent text-white shadow-sm'
+                    : 'border-sky-400/50 bg-sky-500/18 text-sky-800'
+                  : 'border-line bg-white text-muted hover:border-zinc-300 hover:text-ink';
 
                 const iconClass = isActive
                   ? machine.isLocal
-                    ? 'text-zinc-700'
-                    : 'text-sky-300'
-                  : 'text-zinc-500';
+                    ? 'text-muted'
+                    : 'text-sky-800'
+                  : 'text-muted';
 
                 return (
                   <button
@@ -899,8 +954,7 @@ export function SessionList({
             </div>
           )}
 
-          {/* Tier 1: Prominent Workspace Tabs Strip */}
-          {workspaces.length > 0 && (
+          {desktopControls && workspaces.length > 0 && (
             <div
               role="tablist"
               aria-label="Workspaces"
@@ -913,8 +967,8 @@ export function SessionList({
                 onClick={() => setSelectedWorkspaceId('all')}
                 className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold transition-all active:scale-95 ${
                   selectedWorkspaceId === 'all'
-                    ? 'border-zinc-100 bg-zinc-100 text-zinc-950 shadow-sm'
-                    : 'border-white/[0.09] bg-[#131318] text-zinc-300 hover:border-white/20 hover:text-zinc-100'
+                    ? 'border-accent bg-accent text-white shadow-sm'
+                    : 'border-line bg-white text-body hover:border-zinc-300 hover:text-ink'
                 }`}
               >
                 {workspaceStats.anyBlocked ? (
@@ -926,8 +980,8 @@ export function SessionList({
                 <span
                   className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
                     selectedWorkspaceId === 'all'
-                      ? 'bg-zinc-950/12 text-zinc-900'
-                      : 'bg-white/[0.07] text-zinc-400'
+                      ? 'bg-white/15 text-white'
+                      : 'bg-subtle text-muted'
                   }`}
                 >
                   {workspaceStats.totalNonArchived}
@@ -949,8 +1003,8 @@ export function SessionList({
                     onClick={() => setSelectedWorkspaceId(ws.workspace_id)}
                     className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-all active:scale-95 ${
                       isSelected
-                        ? 'border-violet-400/45 bg-violet-500/18 text-violet-100 shadow-[0_0_0_1px_rgba(139,92,246,0.2)]'
-                        : 'border-white/[0.08] bg-[#131318] text-zinc-300 hover:border-white/18 hover:text-zinc-100'
+                        ? 'border-violet-400/45 bg-violet-500/18 text-violet-800'
+                        : 'border-line bg-white text-body hover:border-zinc-300 hover:text-ink'
                     }`}
                   >
                     {stat?.hasBlocked ? (
@@ -962,8 +1016,8 @@ export function SessionList({
                     <span
                       className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
                         isSelected
-                          ? 'bg-violet-300/20 text-violet-100'
-                          : 'bg-white/[0.07] text-zinc-400'
+                          ? 'bg-violet-300/20 text-violet-800'
+                          : 'bg-subtle text-muted'
                       }`}
                     >
                       {wsCount}
@@ -975,209 +1029,211 @@ export function SessionList({
           )}
 
           {/* Tier 2: Clear Status Filter Strip (visually distinct segmented bar) */}
-          <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-white/[0.06] bg-[#0d0d11]/95 p-1">
-            <div
-              role="tablist"
-              aria-label="Session status filters"
-              className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-            >
-            {/* All */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'all'}
-              onClick={() => setFilter('all')}
-              className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition-all active:scale-95 ${
-                filter === 'all'
-                  ? 'bg-white/[0.12] text-zinc-50 shadow-sm'
-                  : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
-              }`}
-            >
-              <span>All</span>
-              {counts.all > 0 && (
-                <span
-                  className={`rounded-full px-1.5 text-[10px] font-semibold ${
-                    filter === 'all'
-                      ? 'bg-white/15 text-zinc-100'
-                      : 'bg-white/[0.06] text-zinc-500'
-                  }`}
-                >
-                  {counts.all}
-                </span>
-              )}
-            </button>
-
-            {/* Needs Input */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'blocked'}
-              onClick={() => setFilter('blocked')}
-              className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition-all active:scale-95 ${
-                filter === 'blocked'
-                  ? 'bg-amber-500/22 text-amber-200 shadow-[inset_0_0_0_1px_rgba(245,158,11,0.35)]'
-                  : counts.blocked > 0
-                    ? 'bg-amber-500/[0.08] text-amber-300/90 hover:bg-amber-500/15'
-                    : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
-              }`}
-            >
-              {counts.blocked > 0 && (
-                <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-400" />
-              )}
-              <span>Needs Input</span>
-              {counts.blocked > 0 && (
-                <span
-                  className={`rounded-full px-1.5 text-[10px] font-semibold ${
-                    filter === 'blocked'
-                      ? 'bg-amber-400/25 text-amber-100'
-                      : 'bg-amber-500/20 text-amber-300'
-                  }`}
-                >
-                  {counts.blocked}
-                </span>
-              )}
-            </button>
-
-            {/* Active */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'active'}
-              onClick={() => setFilter('active')}
-              className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition-all active:scale-95 ${
-                filter === 'active'
-                  ? 'bg-emerald-500/18 text-emerald-200 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.3)]'
-                  : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  counts.active > 0 ? 'bg-emerald-400' : 'bg-zinc-600'
-                }`}
-              />
-              <span>Active</span>
-              {counts.active > 0 && (
-                <span
-                  className={`rounded-full px-1.5 text-[10px] font-semibold ${
-                    filter === 'active'
-                      ? 'bg-emerald-400/20 text-emerald-100'
-                      : 'bg-white/[0.06] text-zinc-400'
-                  }`}
-                >
-                  {counts.active}
-                </span>
-              )}
-            </button>
-
-            {/* Done */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'done'}
-              onClick={() => setFilter('done')}
-              className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition-all active:scale-95 ${
-                filter === 'done'
-                  ? 'bg-white/[0.12] text-zinc-50 shadow-sm'
-                  : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
-              }`}
-            >
-              <span>Done</span>
-              {counts.done > 0 && (
-                <span
-                  className={`rounded-full px-1.5 text-[10px] font-semibold ${
-                    filter === 'done'
-                      ? 'bg-white/15 text-zinc-100'
-                      : 'bg-white/[0.06] text-zinc-500'
-                  }`}
-                >
-                  {counts.done}
-                </span>
-              )}
-            </button>
-
-            {/* Archived (shown whenever archived count > 0 or currently viewing archived) */}
-            {showArchivedPill && (
+          {desktopControls && (
+            <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-line bg-subtle/95 p-1">
+              <div
+                role="tablist"
+                aria-label="Session status filters"
+                className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+              >
+              {/* All */}
               <button
                 type="button"
                 role="tab"
-                aria-selected={filter === 'archived'}
-                onClick={() => setFilter('archived')}
+                aria-selected={filter === 'all'}
+                onClick={() => setFilter('all')}
                 className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition-all active:scale-95 ${
-                  filter === 'archived'
-                    ? 'bg-violet-500/20 text-violet-200 shadow-[inset_0_0_0_1px_rgba(139,92,246,0.35)]'
-                    : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
+                  filter === 'all'
+                    ? 'bg-subtle text-ink shadow-sm'
+                    : 'text-muted hover:bg-zinc-100 hover:text-ink'
                 }`}
               >
-                <Archive className="h-3 w-3 shrink-0" />
-                <span>Archived</span>
-                {counts.archived > 0 && (
+                <span>All</span>
+                {counts.all > 0 && (
                   <span
                     className={`rounded-full px-1.5 text-[10px] font-semibold ${
-                      filter === 'archived'
-                        ? 'bg-violet-400/25 text-violet-100'
-                        : 'bg-white/[0.06] text-zinc-400'
+                      filter === 'all'
+                        ? 'bg-subtle text-ink'
+                        : 'bg-subtle text-muted'
                     }`}
                   >
-                    {counts.archived}
+                    {counts.all}
                   </span>
                 )}
               </button>
-            )}
-            </div>
 
-            {/* Flat Recent vs Grouped by Workspace Toggle */}
-            {selectedWorkspaceId === 'all' && workspaces.length > 1 && (
-              <div className="shrink-0 border-l border-white/[0.08] pl-1.5">
+              {/* Needs Input */}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filter === 'blocked'}
+                onClick={() => setFilter('blocked')}
+                className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition-all active:scale-95 ${
+                  filter === 'blocked'
+                    ? 'bg-amber-500/22 text-amber-800'
+                    : counts.blocked > 0
+                      ? 'bg-amber-500/[0.08] text-amber-800 hover:bg-amber-500/15'
+                      : 'text-muted hover:bg-zinc-100 hover:text-ink'
+                }`}
+              >
+                {counts.blocked > 0 && (
+                  <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-400" />
+                )}
+                <span>Needs Input</span>
+                {counts.blocked > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 text-[10px] font-semibold ${
+                      filter === 'blocked'
+                        ? 'bg-amber-400/25 text-amber-800'
+                        : 'bg-amber-500/20 text-amber-800'
+                    }`}
+                  >
+                    {counts.blocked}
+                  </span>
+                )}
+              </button>
+
+              {/* Active */}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filter === 'active'}
+                onClick={() => setFilter('active')}
+                className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition-all active:scale-95 ${
+                  filter === 'active'
+                    ? 'bg-emerald-500/18 text-emerald-800'
+                    : 'text-muted hover:bg-zinc-100 hover:text-ink'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    counts.active > 0 ? 'bg-emerald-400' : 'bg-zinc-600'
+                  }`}
+                />
+                <span>Active</span>
+                {counts.active > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 text-[10px] font-semibold ${
+                      filter === 'active'
+                        ? 'bg-emerald-400/20 text-emerald-800'
+                        : 'bg-subtle text-muted'
+                    }`}
+                  >
+                    {counts.active}
+                  </span>
+                )}
+              </button>
+
+              {/* Done */}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={filter === 'done'}
+                onClick={() => setFilter('done')}
+                className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition-all active:scale-95 ${
+                  filter === 'done'
+                    ? 'bg-subtle text-ink shadow-sm'
+                    : 'text-muted hover:bg-zinc-100 hover:text-ink'
+                }`}
+              >
+                <span>Done</span>
+                {counts.done > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 text-[10px] font-semibold ${
+                      filter === 'done'
+                        ? 'bg-subtle text-ink'
+                        : 'bg-subtle text-muted'
+                    }`}
+                  >
+                    {counts.done}
+                  </span>
+                )}
+              </button>
+
+              {/* Archived (shown whenever archived count > 0 or currently viewing archived) */}
+              {showArchivedPill && (
                 <button
                   type="button"
-                  onClick={() => setGroupByWorkspace((v) => !v)}
-                  aria-pressed={groupByWorkspace}
-                  title={
-                    groupByWorkspace
-                      ? 'Grouped by workspace — tap for flat Recent ranking'
-                      : 'Sorted by recent activity — tap to group by workspace'
-                  }
-                  className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-all active:scale-95 ${
-                    groupByWorkspace
-                      ? 'border-violet-400/35 bg-violet-500/15 text-violet-200'
-                      : 'border-emerald-400/30 bg-emerald-500/12 text-emerald-200 hover:border-emerald-400/45'
+                  role="tab"
+                  aria-selected={filter === 'archived'}
+                  onClick={() => setFilter('archived')}
+                  className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition-all active:scale-95 ${
+                    filter === 'archived'
+                      ? 'bg-violet-500/20 text-violet-800'
+                      : 'text-muted hover:bg-zinc-100 hover:text-ink'
                   }`}
                 >
-                  {groupByWorkspace ? (
-                    <>
-                      <Layers className="h-3 w-3 shrink-0" />
-                      <span>Grouped</span>
-                    </>
-                  ) : (
-                    <>
-                      <Clock className="h-3 w-3 shrink-0" />
-                      <span>Recent</span>
-                    </>
+                  <Archive className="h-3 w-3 shrink-0" />
+                  <span>Archived</span>
+                  {counts.archived > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 text-[10px] font-semibold ${
+                        filter === 'archived'
+                          ? 'bg-violet-400/25 text-violet-800'
+                          : 'bg-subtle text-muted'
+                      }`}
+                    >
+                      {counts.archived}
+                    </span>
                   )}
                 </button>
+              )}
               </div>
-            )}
-          </div>
+
+              {/* Flat Recent vs Grouped by Workspace Toggle */}
+              {selectedWorkspaceId === 'all' && workspaces.length > 1 && (
+                <div className="shrink-0 border-l border-line pl-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setGroupByWorkspace((v) => !v)}
+                    aria-pressed={groupByWorkspace}
+                    title={
+                      groupByWorkspace
+                        ? 'Grouped by workspace — tap for flat Recent ranking'
+                        : 'Sorted by recent activity — tap to group by workspace'
+                    }
+                    className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-all active:scale-95 ${
+                      groupByWorkspace
+                        ? 'border-violet-400/35 bg-violet-500/15 text-violet-800'
+                        : 'border-emerald-400/30 bg-emerald-500/12 text-emerald-800 hover:border-emerald-400/45'
+                    }`}
+                  >
+                    {groupByWorkspace ? (
+                      <>
+                        <Layers className="h-3 w-3 shrink-0" />
+                        <span>Grouped</span>
+                      </>
+                    ) : (
+                      <>
+                        <Clock className="h-3 w-3 shrink-0" />
+                        <span>Recent</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </header>
 
         {/* Feed Content */}
-        <div className="px-3.5 py-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4">
+        <div className="px-3.5 pt-1 pb-[calc(1rem+env(safe-area-inset-bottom))] md:py-3.5">
           {/* Remote Machine Error Banner */}
           {isRemoteMachine && machineError && (
             <div className="mb-3.5 flex items-center justify-between gap-2.5 rounded-2xl border border-rose-500/30 bg-rose-500/12 px-3.5 py-2.5 text-left">
               <div className="flex min-w-0 items-center gap-2.5">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-300" />
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-800" />
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-rose-200">
+                  <p className="text-xs font-semibold text-rose-800">
                     {activeMachineLabel} connection error
                   </p>
-                  <p className="truncate text-[11.5px] text-rose-300/85">{machineError}</p>
+                  <p className="truncate text-[11.5px] text-rose-800">{machineError}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => onSelectMachine(activeMachineId)}
-                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/20 px-2.5 text-[11.5px] font-semibold text-rose-100 transition-all hover:bg-rose-500/30 active:scale-95"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/20 px-2.5 text-[11.5px] font-semibold text-rose-800 transition-all hover:bg-rose-500/30 active:scale-95"
               >
                 <RefreshCw className="h-3 w-3" />
                 <span>Retry</span>
@@ -1186,29 +1242,29 @@ export function SessionList({
           )}
 
           {/* Urgent Blocked Banner (excludes archived panes) */}
-          {blockedPanes.length > 0 && (
+          {desktopControls && blockedPanes.length > 0 && (
             <button
               type="button"
               onClick={() => onSelectPane(blockedPanes[0].pane_id)}
-              className="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-rose-500/10 px-4 py-3 text-left transition-all hover:border-amber-400/45 active:scale-[0.99]"
+              className="mb-4 hidden md:flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-50 px-4 py-3 text-left transition-all hover:border-amber-400/45 active:scale-[0.99]"
             >
               <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-800">
                   <AlertTriangle className="h-4.5 w-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[13.5px] font-semibold text-amber-200">
+                  <p className="text-[13.5px] font-semibold text-amber-800">
                     {blockedPanes.length === 1
                       ? '1 agent needs your input'
                       : `${blockedPanes.length} agents need input`}
                   </p>
-                  <p className="truncate text-[12px] text-amber-300/80">
+                  <p className="truncate text-[12px] text-amber-800">
                     Tap to respond to{' '}
                     {getPaneTitle(blockedPanes[0], tabsById.get(blockedPanes[0].tab_id))}
                   </p>
                 </div>
               </div>
-              <span className="shrink-0 rounded-full bg-amber-400/20 px-3 py-1 text-[11.5px] font-semibold text-amber-200">
+              <span className="shrink-0 rounded-full bg-amber-400/20 px-3 py-1 text-[11.5px] font-semibold text-amber-800">
                 Respond
               </span>
             </button>
@@ -1222,15 +1278,15 @@ export function SessionList({
                   const isCollapsed = Boolean(collapsedWorkspaces[section.id]);
                   return (
                     <section key={section.id}>
-                      <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.03] px-2.5 py-1.5">
+                      <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-line bg-subtle px-2.5 py-1.5">
                         <button
                           type="button"
                           onClick={() => toggleWorkspaceCollapsed(section.id)}
                           aria-expanded={!isCollapsed}
-                          className="flex min-w-0 flex-1 items-center gap-2 text-left transition-colors hover:text-zinc-100"
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left transition-colors hover:text-ink"
                         >
                           <ChevronDown
-                            className={`h-3.5 w-3.5 shrink-0 text-zinc-500 transition-transform duration-150 ${
+                            className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-150 ${
                               isCollapsed ? '-rotate-90' : ''
                             }`}
                           />
@@ -1239,10 +1295,10 @@ export function SessionList({
                           ) : section.hasWorking ? (
                             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
                           ) : null}
-                          <h2 className="truncate text-[11.5px] font-semibold tracking-wide text-zinc-300 uppercase">
+                          <h2 className="truncate text-[11.5px] font-semibold tracking-wide text-body uppercase">
                             {section.label}
                           </h2>
-                          <span className="shrink-0 rounded-full bg-white/[0.06] px-1.5 py-0.2 text-[10px] font-semibold text-zinc-400">
+                          <span className="shrink-0 rounded-full bg-subtle px-1.5 py-0.2 text-[10px] font-semibold text-muted">
                             {section.panes.length}
                           </span>
                         </button>
@@ -1252,7 +1308,7 @@ export function SessionList({
                           onClick={() => onOpenNewModal(section.id)}
                           aria-label={`New session in ${section.label}`}
                           title={`New session in ${section.label}`}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-white/10 hover:text-zinc-100 active:scale-95"
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-zinc-100 hover:text-ink active:scale-95"
                         >
                           <Plus className="h-3.5 w-3.5" />
                         </button>
@@ -1268,31 +1324,41 @@ export function SessionList({
                 })}
               </div>
             ) : (
-              <div className="space-y-2.5">
-                {sortedFilteredPanes.map((pane) => renderCard(pane))}
+              <div className={desktopControls ? 'space-y-2.5' : 'flex flex-col'}>
+                {sortedFilteredPanes.map(renderCard)}
+                {!desktopControls && counts.archived > 0 && !query && (
+                  <button
+                    type="button"
+                    onClick={() => setFilter(filter === 'archived' ? 'all' : 'archived')}
+                    className="flex min-h-12 items-center justify-center gap-2 text-sm text-muted"
+                  >
+                    <Archive className="h-4 w-4" />
+                    {filter === 'archived' ? 'View active sessions' : 'Archived sessions'}
+                  </button>
+                )}
               </div>
             )
           ) : machineConnecting && !snapshot ? (
             <div className="mt-4 space-y-3">
               <div className="flex flex-col items-center justify-center rounded-2xl border border-sky-500/20 bg-sky-500/[0.06] px-5 py-8 text-center">
-                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-400/25 bg-sky-500/15 text-sky-300">
+                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-400/25 bg-sky-500/15 text-sky-800">
                   <Loader2 className="h-5 w-5 animate-spin" />
                 </div>
-                <p className="text-sm font-medium text-zinc-100">
+                <p className="text-sm font-medium text-ink">
                   Connecting to {activeMachineLabel} via SSH…
                 </p>
-                <p className="mt-1 max-w-[240px] text-xs leading-relaxed text-zinc-400">
+                <p className="mt-1 max-w-[240px] text-xs leading-relaxed text-muted">
                   Opening remote tunnel and loading active Herdr sessions.
                 </p>
               </div>
               <div className="space-y-2.5 opacity-60">
-                <div className="h-24 animate-pulse rounded-2xl border border-white/[0.06] bg-[#111115]" />
-                <div className="h-24 animate-pulse rounded-2xl border border-white/[0.06] bg-[#111115]" />
+                <div className="h-24 animate-pulse rounded-2xl border border-line bg-white" />
+                <div className="h-24 animate-pulse rounded-2xl border border-line bg-white" />
               </div>
             </div>
           ) : (
-            <div className="mt-10 flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-[#111114]/60 px-5 py-10 text-center">
-              <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-zinc-900 text-zinc-400">
+            <div className="mt-10 flex flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-white/60 px-5 py-10 text-center">
+              <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-subtle text-muted">
                 {filter === 'archived' ? (
                   <Archive className="h-5 w-5" />
                 ) : panes.length === 0 ? (
@@ -1301,7 +1367,7 @@ export function SessionList({
                   <Search className="h-5 w-5" />
                 )}
               </div>
-              <p className="text-sm font-medium text-zinc-200">
+              <p className="text-sm font-medium text-ink">
                 {filter === 'archived'
                   ? 'No archived sessions'
                   : panes.length === 0
@@ -1312,7 +1378,7 @@ export function SessionList({
                       ? 'All sessions are archived'
                       : 'No matching sessions'}
               </p>
-              <p className="mt-1 max-w-[280px] text-xs leading-relaxed text-zinc-500">
+              <p className="mt-1 max-w-[280px] text-xs leading-relaxed text-muted">
                 {filter === 'archived' ? (
                   'Long-press or right-click any session card to archive it without closing the terminal.'
                 ) : panes.length === 0 ? (
@@ -1321,7 +1387,7 @@ export function SessionList({
                   ) : (
                     <>
                       Open a terminal on your computer and run{' '}
-                      <code className="rounded border border-white/10 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                      <code className="rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-[11px] text-ink">
                         herdr
                       </code>{' '}
                       — this page will connect automatically.
@@ -1330,7 +1396,7 @@ export function SessionList({
                 ) : counts.all === 0 && counts.archived > 0 && !query ? (
                   'Switch to Archived to view or restore hidden sessions.'
                 ) : (
-                  'Try clearing your search or switching workspace and status filters.'
+                  desktopControls ? 'Try clearing your search or switching workspace and status filters.' : 'Try another search.'
                 )}
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -1341,7 +1407,7 @@ export function SessionList({
                       setFilter('all');
                       setQuery('');
                     }}
-                    className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10"
+                    className="rounded-xl border border-line bg-subtle px-3.5 py-2 text-xs font-medium text-ink hover:bg-zinc-100"
                   >
                     View active sessions
                   </button>
@@ -1349,7 +1415,7 @@ export function SessionList({
                   <button
                     type="button"
                     onClick={() => setFilter('archived')}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/35 bg-violet-500/15 px-3.5 py-2 text-xs font-medium text-violet-200 hover:bg-violet-500/25"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/35 bg-violet-500/15 px-3.5 py-2 text-xs font-medium text-violet-800 hover:bg-violet-500/25"
                   >
                     <Archive className="h-3.5 w-3.5" />
                     <span>View Archived ({counts.archived})</span>
@@ -1362,27 +1428,27 @@ export function SessionList({
                       setSelectedWorkspaceId('all');
                       setQuery('');
                     }}
-                    className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10"
+                    className="rounded-xl border border-line bg-subtle px-3.5 py-2 text-xs font-medium text-ink hover:bg-zinc-100"
                   >
-                    Reset filters
+                    {desktopControls ? 'Reset filters' : 'Clear search'}
                   </button>
                 ) : (
                   <>
                     <button
                       type="button"
                       onClick={() => onOpenNewModal(defaultNewWorkspaceId)}
-                      className="rounded-xl bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-white"
+                      className="rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-900"
                     >
                       + New Session
                     </button>
                     {onOpenRawTui && (
                       <button
                         type="button"
-                        onClick={onOpenRawTui}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#111114] px-3.5 py-2 text-xs font-medium text-zinc-300 hover:border-white/20 hover:text-white"
+                        onClick={() => onOpenRawTui()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-medium text-body hover:border-zinc-300 hover:text-ink"
                       >
                         <Terminal className="h-3.5 w-3.5" />
-                        Open TUI
+                        Open full Herdr
                       </button>
                     )}
                   </>
@@ -1392,16 +1458,6 @@ export function SessionList({
           )}
         </div>
       </div>
-
-      {/* Floating Mobile New Session FAB */}
-      <button
-        type="button"
-        onClick={() => onOpenNewModal(defaultNewWorkspaceId)}
-        aria-label="New Session"
-        className="fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-30 flex h-14 w-14 items-center justify-center rounded-full bg-zinc-100 text-zinc-950 shadow-xl shadow-black/60 transition-transform hover:bg-white active:scale-90 md:hidden"
-      >
-        <Plus className="h-6 w-6 stroke-[2.5]" />
-      </button>
 
       {/* Long-Press / Context-Menu Session Action Sheet */}
       <SessionActionSheet
@@ -1414,6 +1470,8 @@ export function SessionList({
         onToggleArchive={onArchivePane}
         onRename={onRenamePane}
         onFocusDesktop={onFocusPaneDesktop}
+        onOpenTerminal={onOpenRawTui}
+        remote={activeMachineId !== 'local'}
         onClosePane={onClosePane}
       />
     </div>

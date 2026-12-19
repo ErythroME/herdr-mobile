@@ -4,8 +4,8 @@
   "description": "Mobile-first coding agent cockpit and terminal for Herdr",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#09090b",
-  "theme_color": "#09090b",
+  "background_color": "#fafaf8",
+  "theme_color": "#fafaf8",
   "start_url": "/",
   "scope": "/",
   "icons": [

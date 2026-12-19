@@ -16,7 +16,7 @@ function loadMermaid(): Promise<Mermaid> {
           // Diagram text comes from agents and whatever they read: strict keeps labels as text, drops click
           // handlers, and Mermaid sanitizes the SVG it returns.
           securityLevel: 'strict',
-          theme: 'dark',
+          theme: 'neutral',
           fontFamily: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
           suppressErrorRendering: true,
         });
@@ -80,7 +80,7 @@ function HeaderButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100 active:scale-95"
+      className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-muted transition-colors hover:bg-zinc-100 hover:text-ink active:scale-95"
     >
       <Icon className="h-3 w-3" />
       {!iconOnly && <span>{label}</span>}
@@ -111,15 +111,15 @@ function MermaidFullScreen({ svg, onClose }: { svg: string; onClose: () => void 
       aria-modal="true"
       aria-label="Diagram"
       data-testid="mermaid-fullscreen"
-      className="fixed inset-0 z-[70] flex flex-col bg-[#09090b]/95 backdrop-blur-sm"
+      className="fixed inset-0 z-[70] flex flex-col bg-canvas/95 backdrop-blur-sm"
     >
       <div className="flex items-center justify-between px-4 pt-[calc(var(--safe-top-effective,0px)+0.75rem)] pb-2">
-        <span className="text-[13px] font-medium text-zinc-300">Diagram</span>
+        <span className="text-[13px] font-medium text-body">Diagram</span>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close diagram"
-          className="rounded-full border border-white/10 bg-white/[0.06] p-2 text-zinc-200 transition-colors hover:bg-white/[0.12] active:scale-95"
+          className="rounded-full border border-line bg-subtle p-2 text-ink transition-colors hover:bg-zinc-100 active:scale-95"
         >
           <X className="h-4 w-4" />
         </button>
@@ -188,7 +188,7 @@ export function MermaidBlock({
       <>
         {renderCode(
           current ? undefined : (
-            <span className="inline-flex items-center gap-1 px-1 text-[11px] text-zinc-500">
+            <span className="inline-flex items-center gap-1 px-1 text-[11px] text-muted">
               <Loader2 className="h-3 w-3 animate-spin" />
               Drawing…
             </span>
@@ -203,10 +203,10 @@ export function MermaidBlock({
   return (
     <div
       data-testid="mermaid-diagram"
-      className="my-2.5 min-w-0 max-w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#0e0e13] shadow-sm"
+      className="my-2.5 min-w-0 max-w-full overflow-hidden rounded-xl border border-line bg-subtle shadow-sm"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-white/[0.025] px-3 py-1.5">
-        <span className="font-mono text-[11px] font-medium text-zinc-400">mermaid</span>
+      <div className="flex items-center justify-between gap-2 border-b border-line bg-subtle px-3 py-1.5">
+        <span className="font-mono text-[11px] font-medium text-muted">mermaid</span>
         <div className="flex items-center gap-1">
           <HeaderButton icon={Code2} label="Code" onClick={() => setShowCode(true)} />
           <HeaderButton icon={Maximize2} label="Full screen" onClick={() => setFullScreen(true)} iconOnly />

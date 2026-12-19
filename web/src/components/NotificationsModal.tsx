@@ -35,8 +35,8 @@ function ToggleSwitch({ checked, disabled, label, onToggle }: SwitchProps) {
       onClick={onToggle}
       className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-200 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 ${
         checked
-          ? 'border-emerald-400/50 bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
-          : 'border-white/10 bg-zinc-800'
+          ? 'border-accent bg-accent'
+          : 'border-line bg-zinc-200'
       }`}
     >
       <span
@@ -103,39 +103,39 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
       role="dialog"
       aria-modal="true"
       aria-label="Notifications"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/25 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#111115] shadow-2xl sm:rounded-2xl"
+        className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-line bg-white shadow-lg sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile grab handle */}
         <div className="flex shrink-0 justify-center pt-2.5 pb-1 sm:hidden">
-          <div className="h-1 w-10 rounded-full bg-white/20" />
+          <div className="h-1 w-10 rounded-full bg-subtle" />
         </div>
 
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-between border-b border-line px-5 py-3.5">
           <div className="flex items-center gap-2.5">
             <div
               className={`flex h-9 w-9 items-center justify-center rounded-xl border ${
                 push.isActive
-                  ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-400'
-                  : 'border-white/10 bg-zinc-900 text-zinc-400'
+                  ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-800'
+                  : 'border-line bg-subtle text-muted'
               }`}
             >
               <Bell className="h-4.5 w-4.5" />
             </div>
             <div className="flex items-center gap-2">
-              <h2 className="text-[16px] font-semibold tracking-tight text-zinc-50">
+              <h2 className="text-[16px] font-semibold tracking-tight text-ink">
                 Notifications
               </h2>
               <span
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
                   push.isActive
-                    ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
-                    : 'border-white/10 bg-zinc-800/80 text-zinc-400'
+                    ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-800'
+                    : 'border-line bg-zinc-200/80 text-muted'
                 }`}
               >
                 <span
@@ -152,7 +152,7 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
             type="button"
             onClick={onClose}
             aria-label="Close notifications"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-zinc-100"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-muted transition-colors hover:bg-zinc-100 hover:text-ink"
           >
             <X className="h-4.5 w-4.5" />
           </button>
@@ -163,15 +163,15 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
           {/* iOS Safari regular tab banner */}
           {push.needsHomeScreenInstall && (
             <div className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-left">
-              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-800">
                 <Share className="h-4 w-4" />
               </div>
               <div className="space-y-1 text-xs leading-relaxed">
-                <p className="font-semibold text-amber-200">
+                <p className="font-semibold text-amber-800">
                   Install to Home Screen for iPhone Push
                 </p>
-                <p className="text-amber-100/80">
-                  On iOS, tap <span className="font-medium text-amber-100">Share → Add to Home Screen</span>, then open Herdr from your Home Screen icon to receive lock-screen alerts.
+                <p className="text-amber-800">
+                  On iOS, tap <span className="font-medium text-amber-800">Share → Add to Home Screen</span>, then open Herdr from your Home Screen icon to receive lock-screen alerts.
                 </p>
               </div>
             </div>
@@ -179,11 +179,11 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
 
           {/* Denied permission hint */}
           {push.permission === 'denied' && (
-            <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs leading-relaxed text-rose-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+            <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs leading-relaxed text-rose-800">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-800" />
               <div>
-                <p className="font-semibold text-rose-100">Notifications are blocked</p>
-                <p className="mt-0.5 text-rose-200/85">
+                <p className="font-semibold text-rose-800">Notifications are blocked</p>
+                <p className="mt-0.5 text-rose-800">
                   Allow notifications for Herdr in your iOS Settings (Notifications → Herdr) or browser site settings, then try again.
                 </p>
               </div>
@@ -192,20 +192,20 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
 
           {/* Runtime error banner */}
           {push.error && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-800">
               {push.error}
             </div>
           )}
 
           {/* Master Toggle Card */}
-          <div className="rounded-2xl border border-white/[0.09] bg-[#0c0c10] p-4">
+          <div className="rounded-2xl border border-line bg-white p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <p className="text-[14px] font-semibold text-zinc-100">Push Notifications</p>
-                  {push.busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />}
+                  <p className="text-[14px] font-semibold text-ink">Push Notifications</p>
+                  {push.busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" />}
                 </div>
-                <p className="mt-0.5 text-xs leading-relaxed text-zinc-400">
+                <p className="mt-0.5 text-xs leading-relaxed text-muted">
                   {push.fallbackOnly && push.isActive
                     ? 'In-tab browser alerts active (Web Push unavailable on this browser)'
                     : 'Receive lock-screen & background alerts on this device'}
@@ -222,26 +222,19 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
 
           {/* Granular Triggers */}
           <div className="space-y-2">
-            <p className="px-1 text-[11.5px] font-semibold tracking-wide text-zinc-400 uppercase">
+            <p className="px-1 text-[11.5px] font-semibold tracking-wide text-muted uppercase">
               Notify me when…
             </p>
-            <div
-              className={`divide-y divide-white/[0.07] overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c10] transition-opacity ${
-                push.isActive ? 'opacity-100' : 'opacity-65'
-              }`}
-            >
+            <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
               {/* Blocked / Needs Input */}
               <div className="flex items-center justify-between gap-3 px-4 py-3.5">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-[13.5px] font-medium text-zinc-100">
+                    <span className="text-[13.5px] font-medium text-ink">
                       Agent needs input
                     </span>
-                    <span className="rounded-full border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
-                      blocked
-                    </span>
                   </div>
-                  <p className="mt-0.5 text-xs text-zinc-400">
+                  <p className="mt-0.5 text-xs text-muted">
                     Approval prompts or questions waiting for you
                   </p>
                 </div>
@@ -257,12 +250,9 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
               <div className="flex items-center justify-between gap-3 px-4 py-3.5">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-[13.5px] font-medium text-zinc-100">Task finishes</span>
-                    <span className="rounded-full border border-emerald-500/25 bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-                      done
-                    </span>
+                    <span className="text-[13.5px] font-medium text-ink">Task finishes</span>
                   </div>
-                  <p className="mt-0.5 text-xs text-zinc-400">
+                  <p className="mt-0.5 text-xs text-muted">
                     When Claude, Codex, or Copilot completes a turn
                   </p>
                 </div>
@@ -283,7 +273,7 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
                 type="button"
                 onClick={() => void handleSendTest()}
                 disabled={testing || push.busy}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.06] text-sm font-semibold text-zinc-100 transition-all hover:border-white/20 hover:bg-white/[0.1] active:scale-[0.99] disabled:opacity-50"
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-subtle text-sm font-semibold text-ink transition-all hover:border-zinc-300 hover:bg-zinc-100 active:scale-[0.99] disabled:opacity-50"
               >
                 {testing ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -297,8 +287,8 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
                 <div
                   className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
                     testResult.ok
-                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                      : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800'
+                      : 'border-rose-500/30 bg-rose-500/10 text-rose-800'
                   }`}
                 >
                   {testResult.ok ? (
@@ -313,8 +303,8 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
           )}
 
           {/* Footer Note */}
-          <div className="flex items-start gap-2.5 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-3 text-xs leading-relaxed text-zinc-400">
-            <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
+          <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-subtle p-3 text-xs leading-relaxed text-muted">
+            <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
             <p>
               Works even when your iPhone is locked (iOS 16.4+ PWA) and across Local &amp; remote SSH machines.
             </p>

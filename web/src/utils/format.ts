@@ -18,8 +18,6 @@ export interface AgentMeta {
   badgeClass: string;
   dotClass: string;
   avatarClass: string;
-  activeCardClass: string;
-  glowClass: string;
   iconKind: 'sparkles' | 'terminal';
 }
 
@@ -71,12 +69,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Claude',
     displayName: 'Claude Code',
-    badgeClass: 'bg-violet-500/15 text-violet-300 border border-violet-500/25',
+    badgeClass: 'bg-violet-500/15 text-violet-800 border border-violet-500/25',
     dotClass: 'bg-violet-400',
-    avatarClass: 'border-violet-500/35 bg-violet-500/15 text-violet-300',
-    activeCardClass:
-      'border-violet-500/45 bg-violet-500/14 text-violet-100 shadow-[0_0_0_1px_rgba(139,92,246,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(139,92,246,0.22)]',
+    avatarClass: 'border-violet-500/35 bg-violet-500/15 text-violet-800',
     iconKind: 'sparkles',
   },
   codex: {
@@ -84,12 +79,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Codex',
     displayName: 'Codex CLI',
-    badgeClass: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25',
+    badgeClass: 'bg-emerald-500/15 text-emerald-800 border border-emerald-500/25',
     dotClass: 'bg-emerald-400',
-    avatarClass: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300',
-    activeCardClass:
-      'border-emerald-500/45 bg-emerald-500/14 text-emerald-100 shadow-[0_0_0_1px_rgba(16,185,129,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(16,185,129,0.22)]',
+    avatarClass: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800',
     iconKind: 'terminal',
   },
   copilot: {
@@ -97,12 +89,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Copilot',
     displayName: 'Copilot CLI',
-    badgeClass: 'bg-sky-500/15 text-sky-300 border border-sky-500/25',
+    badgeClass: 'bg-sky-500/15 text-sky-800 border border-sky-500/25',
     dotClass: 'bg-sky-400',
-    avatarClass: 'border-sky-500/35 bg-sky-500/15 text-sky-300',
-    activeCardClass:
-      'border-sky-500/45 bg-sky-500/14 text-sky-100 shadow-[0_0_0_1px_rgba(14,165,233,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(14,165,233,0.22)]',
+    avatarClass: 'border-sky-500/35 bg-sky-500/15 text-sky-800',
     iconKind: 'sparkles',
   },
   gemini: {
@@ -110,12 +99,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Gemini',
     displayName: 'Gemini CLI',
-    badgeClass: 'bg-blue-500/15 text-blue-300 border border-blue-500/25',
+    badgeClass: 'bg-blue-500/15 text-blue-800 border border-blue-500/25',
     dotClass: 'bg-blue-400',
-    avatarClass: 'border-blue-500/35 bg-blue-500/15 text-blue-300',
-    activeCardClass:
-      'border-blue-500/45 bg-blue-500/14 text-blue-100 shadow-[0_0_0_1px_rgba(59,130,246,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(59,130,246,0.22)]',
+    avatarClass: 'border-blue-500/35 bg-blue-500/15 text-blue-800',
     iconKind: 'sparkles',
   },
   opencode: {
@@ -123,12 +109,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'OpenCode',
     displayName: 'OpenCode',
-    badgeClass: 'bg-amber-500/15 text-amber-300 border border-amber-500/25',
+    badgeClass: 'bg-amber-500/15 text-amber-800 border border-amber-500/25',
     dotClass: 'bg-amber-400',
-    avatarClass: 'border-amber-500/35 bg-amber-500/15 text-amber-300',
-    activeCardClass:
-      'border-amber-500/45 bg-amber-500/14 text-amber-100 shadow-[0_0_0_1px_rgba(245,158,11,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(245,158,11,0.22)]',
+    avatarClass: 'border-amber-500/35 bg-amber-500/15 text-amber-800',
     iconKind: 'terminal',
   },
   cursor: {
@@ -136,12 +119,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Cursor',
     displayName: 'Cursor Agent',
-    badgeClass: 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/25',
+    badgeClass: 'bg-cyan-500/15 text-cyan-800 border border-cyan-500/25',
     dotClass: 'bg-cyan-400',
-    avatarClass: 'border-cyan-500/35 bg-cyan-500/15 text-cyan-300',
-    activeCardClass:
-      'border-cyan-500/45 bg-cyan-500/14 text-cyan-100 shadow-[0_0_0_1px_rgba(6,182,212,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(6,182,212,0.22)]',
+    avatarClass: 'border-cyan-500/35 bg-cyan-500/15 text-cyan-800',
     iconKind: 'sparkles',
   },
   kimi: {
@@ -149,12 +129,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Kimi',
     displayName: 'Kimi CLI',
-    badgeClass: 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/25',
+    badgeClass: 'bg-indigo-500/15 text-indigo-800 border border-indigo-500/25',
     dotClass: 'bg-indigo-400',
-    avatarClass: 'border-indigo-500/35 bg-indigo-500/15 text-indigo-300',
-    activeCardClass:
-      'border-indigo-500/45 bg-indigo-500/14 text-indigo-100 shadow-[0_0_0_1px_rgba(99,102,241,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(99,102,241,0.22)]',
+    avatarClass: 'border-indigo-500/35 bg-indigo-500/15 text-indigo-800',
     iconKind: 'sparkles',
   },
   qwen: {
@@ -162,12 +139,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Qwen',
     displayName: 'Qwen Code',
-    badgeClass: 'bg-purple-500/15 text-purple-300 border border-purple-500/25',
+    badgeClass: 'bg-purple-500/15 text-purple-800 border border-purple-500/25',
     dotClass: 'bg-purple-400',
-    avatarClass: 'border-purple-500/35 bg-purple-500/15 text-purple-300',
-    activeCardClass:
-      'border-purple-500/45 bg-purple-500/14 text-purple-100 shadow-[0_0_0_1px_rgba(168,85,247,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(168,85,247,0.22)]',
+    avatarClass: 'border-purple-500/35 bg-purple-500/15 text-purple-800',
     iconKind: 'sparkles',
   },
   grok: {
@@ -175,12 +149,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Grok',
     displayName: 'Grok CLI',
-    badgeClass: 'bg-orange-500/15 text-orange-300 border border-orange-500/25',
+    badgeClass: 'bg-orange-500/15 text-orange-800 border border-orange-500/25',
     dotClass: 'bg-orange-400',
-    avatarClass: 'border-orange-500/35 bg-orange-500/15 text-orange-300',
-    activeCardClass:
-      'border-orange-500/45 bg-orange-500/14 text-orange-100 shadow-[0_0_0_1px_rgba(249,115,22,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(249,115,22,0.22)]',
+    avatarClass: 'border-orange-500/35 bg-orange-500/15 text-orange-800',
     iconKind: 'sparkles',
   },
   devin: {
@@ -188,12 +159,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Devin',
     displayName: 'Devin CLI',
-    badgeClass: 'bg-teal-500/15 text-teal-300 border border-teal-500/25',
+    badgeClass: 'bg-teal-500/15 text-teal-800 border border-teal-500/25',
     dotClass: 'bg-teal-400',
-    avatarClass: 'border-teal-500/35 bg-teal-500/15 text-teal-300',
-    activeCardClass:
-      'border-teal-500/45 bg-teal-500/14 text-teal-100 shadow-[0_0_0_1px_rgba(20,184,166,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(20,184,166,0.22)]',
+    avatarClass: 'border-teal-500/35 bg-teal-500/15 text-teal-800',
     iconKind: 'sparkles',
   },
   cline: {
@@ -201,12 +169,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Cline',
     displayName: 'Cline',
-    badgeClass: 'bg-lime-500/15 text-lime-300 border border-lime-500/25',
+    badgeClass: 'bg-lime-500/15 text-lime-800 border border-lime-500/25',
     dotClass: 'bg-lime-400',
-    avatarClass: 'border-lime-500/35 bg-lime-500/15 text-lime-300',
-    activeCardClass:
-      'border-lime-500/45 bg-lime-500/14 text-lime-100 shadow-[0_0_0_1px_rgba(132,204,22,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(132,204,22,0.22)]',
+    avatarClass: 'border-lime-500/35 bg-lime-500/15 text-lime-800',
     iconKind: 'terminal',
   },
   droid: {
@@ -214,12 +179,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Droid',
     displayName: 'Droid',
-    badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/25',
+    badgeClass: 'bg-rose-500/15 text-rose-800 border border-rose-500/25',
     dotClass: 'bg-rose-400',
-    avatarClass: 'border-rose-500/35 bg-rose-500/15 text-rose-300',
-    activeCardClass:
-      'border-rose-500/45 bg-rose-500/14 text-rose-100 shadow-[0_0_0_1px_rgba(244,63,94,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(244,63,94,0.22)]',
+    avatarClass: 'border-rose-500/35 bg-rose-500/15 text-rose-800',
     iconKind: 'terminal',
   },
   amp: {
@@ -227,12 +189,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Amp',
     displayName: 'Amp',
-    badgeClass: 'bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/25',
+    badgeClass: 'bg-fuchsia-500/15 text-fuchsia-800 border border-fuchsia-500/25',
     dotClass: 'bg-fuchsia-400',
-    avatarClass: 'border-fuchsia-500/35 bg-fuchsia-500/15 text-fuchsia-300',
-    activeCardClass:
-      'border-fuchsia-500/45 bg-fuchsia-500/14 text-fuchsia-100 shadow-[0_0_0_1px_rgba(217,70,239,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(217,70,239,0.22)]',
+    avatarClass: 'border-fuchsia-500/35 bg-fuchsia-500/15 text-fuchsia-800',
     iconKind: 'sparkles',
   },
   kiro: {
@@ -240,12 +199,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Kiro',
     displayName: 'Kiro CLI',
-    badgeClass: 'bg-pink-500/15 text-pink-300 border border-pink-500/25',
+    badgeClass: 'bg-pink-500/15 text-pink-800 border border-pink-500/25',
     dotClass: 'bg-pink-400',
-    avatarClass: 'border-pink-500/35 bg-pink-500/15 text-pink-300',
-    activeCardClass:
-      'border-pink-500/45 bg-pink-500/14 text-pink-100 shadow-[0_0_0_1px_rgba(236,72,153,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(236,72,153,0.22)]',
+    avatarClass: 'border-pink-500/35 bg-pink-500/15 text-pink-800',
     iconKind: 'sparkles',
   },
   pi: {
@@ -253,12 +209,9 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: true,
     label: 'Pi',
     displayName: 'Pi',
-    badgeClass: 'bg-yellow-500/15 text-yellow-300 border border-yellow-500/25',
+    badgeClass: 'bg-yellow-500/15 text-yellow-800 border border-yellow-500/25',
     dotClass: 'bg-yellow-400',
-    avatarClass: 'border-yellow-500/35 bg-yellow-500/15 text-yellow-300',
-    activeCardClass:
-      'border-yellow-500/45 bg-yellow-500/14 text-yellow-100 shadow-[0_0_0_1px_rgba(234,179,8,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(234,179,8,0.22)]',
+    avatarClass: 'border-yellow-500/35 bg-yellow-500/15 text-yellow-800',
     iconKind: 'terminal',
   },
   shell: {
@@ -266,69 +219,48 @@ const AGENT_THEMES: Record<string, AgentMeta> = {
     isAiAgent: false,
     label: 'Shell',
     displayName: 'Shell',
-    badgeClass: 'bg-zinc-800/90 text-zinc-400 border border-white/10',
+    badgeClass: 'bg-zinc-200/90 text-muted border border-line',
     dotClass: 'bg-zinc-400',
-    avatarClass: 'border-white/15 bg-zinc-800 text-zinc-300',
-    activeCardClass:
-      'border-zinc-400/40 bg-zinc-500/15 text-zinc-100 shadow-[0_0_0_1px_rgba(161,161,170,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(161,161,170,0.16)]',
+    avatarClass: 'border-line bg-zinc-200 text-body',
     iconKind: 'terminal',
   },
 };
 
 type AgentPalette = Pick<
   AgentMeta,
-  'badgeClass' | 'dotClass' | 'avatarClass' | 'activeCardClass' | 'glowClass'
+  'badgeClass' | 'dotClass' | 'avatarClass'
 >;
 
 const FALLBACK_AGENT_PALETTES: readonly AgentPalette[] = [
   {
-    badgeClass: 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/25',
+    badgeClass: 'bg-indigo-500/15 text-indigo-800 border border-indigo-500/25',
     dotClass: 'bg-indigo-400',
-    avatarClass: 'border-indigo-500/35 bg-indigo-500/15 text-indigo-300',
-    activeCardClass:
-      'border-indigo-500/45 bg-indigo-500/14 text-indigo-100 shadow-[0_0_0_1px_rgba(99,102,241,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(99,102,241,0.22)]',
+    avatarClass: 'border-indigo-500/35 bg-indigo-500/15 text-indigo-800',
   },
   {
-    badgeClass: 'bg-teal-500/15 text-teal-300 border border-teal-500/25',
+    badgeClass: 'bg-teal-500/15 text-teal-800 border border-teal-500/25',
     dotClass: 'bg-teal-400',
-    avatarClass: 'border-teal-500/35 bg-teal-500/15 text-teal-300',
-    activeCardClass:
-      'border-teal-500/45 bg-teal-500/14 text-teal-100 shadow-[0_0_0_1px_rgba(20,184,166,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(20,184,166,0.22)]',
+    avatarClass: 'border-teal-500/35 bg-teal-500/15 text-teal-800',
   },
   {
-    badgeClass: 'bg-amber-500/15 text-amber-300 border border-amber-500/25',
+    badgeClass: 'bg-amber-500/15 text-amber-800 border border-amber-500/25',
     dotClass: 'bg-amber-400',
-    avatarClass: 'border-amber-500/35 bg-amber-500/15 text-amber-300',
-    activeCardClass:
-      'border-amber-500/45 bg-amber-500/14 text-amber-100 shadow-[0_0_0_1px_rgba(245,158,11,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(245,158,11,0.22)]',
+    avatarClass: 'border-amber-500/35 bg-amber-500/15 text-amber-800',
   },
   {
-    badgeClass: 'bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/25',
+    badgeClass: 'bg-fuchsia-500/15 text-fuchsia-800 border border-fuchsia-500/25',
     dotClass: 'bg-fuchsia-400',
-    avatarClass: 'border-fuchsia-500/35 bg-fuchsia-500/15 text-fuchsia-300',
-    activeCardClass:
-      'border-fuchsia-500/45 bg-fuchsia-500/14 text-fuchsia-100 shadow-[0_0_0_1px_rgba(217,70,239,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(217,70,239,0.22)]',
+    avatarClass: 'border-fuchsia-500/35 bg-fuchsia-500/15 text-fuchsia-800',
   },
   {
-    badgeClass: 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/25',
+    badgeClass: 'bg-cyan-500/15 text-cyan-800 border border-cyan-500/25',
     dotClass: 'bg-cyan-400',
-    avatarClass: 'border-cyan-500/35 bg-cyan-500/15 text-cyan-300',
-    activeCardClass:
-      'border-cyan-500/45 bg-cyan-500/14 text-cyan-100 shadow-[0_0_0_1px_rgba(6,182,212,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(6,182,212,0.22)]',
+    avatarClass: 'border-cyan-500/35 bg-cyan-500/15 text-cyan-800',
   },
   {
-    badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/25',
+    badgeClass: 'bg-rose-500/15 text-rose-800 border border-rose-500/25',
     dotClass: 'bg-rose-400',
-    avatarClass: 'border-rose-500/35 bg-rose-500/15 text-rose-300',
-    activeCardClass:
-      'border-rose-500/45 bg-rose-500/14 text-rose-100 shadow-[0_0_0_1px_rgba(244,63,94,0.2)]',
-    glowClass: 'shadow-[0_0_32px_rgba(244,63,94,0.22)]',
+    avatarClass: 'border-rose-500/35 bg-rose-500/15 text-rose-800',
   },
 ];
 
@@ -459,7 +391,6 @@ export interface StatusMeta {
   label: string;
   shortLabel: string;
   dotClass: string;
-  pillClass: string;
   pulse: boolean;
 }
 
@@ -471,7 +402,6 @@ export function getStatusMeta(status?: AgentStatus): StatusMeta {
         label: 'Needs input',
         shortLabel: 'Input',
         dotClass: 'bg-amber-400',
-        pillClass: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
         pulse: true,
       };
     case 'working':
@@ -480,7 +410,6 @@ export function getStatusMeta(status?: AgentStatus): StatusMeta {
         label: 'Working',
         shortLabel: 'Working',
         dotClass: 'bg-emerald-400',
-        pillClass: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25',
         pulse: true,
       };
     case 'done':
@@ -489,7 +418,6 @@ export function getStatusMeta(status?: AgentStatus): StatusMeta {
         label: 'Done',
         shortLabel: 'Done',
         dotClass: 'bg-emerald-400',
-        pillClass: 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20',
         pulse: false,
       };
     case 'idle':
@@ -498,7 +426,6 @@ export function getStatusMeta(status?: AgentStatus): StatusMeta {
         label: 'Idle',
         shortLabel: 'Idle',
         dotClass: 'bg-zinc-500',
-        pillClass: 'bg-zinc-800/80 text-zinc-400 border border-white/10',
         pulse: false,
       };
     default:
@@ -507,7 +434,6 @@ export function getStatusMeta(status?: AgentStatus): StatusMeta {
         label: 'Ready',
         shortLabel: 'Ready',
         dotClass: 'bg-zinc-600',
-        pillClass: 'bg-zinc-800/70 text-zinc-400 border border-white/10',
         pulse: false,
       };
   }

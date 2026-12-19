@@ -54,11 +54,11 @@ describe('menu safety: risky options and volatile text', () => {
   });
 
   it('sends a tapped question option as a prompt only where a new message is the answer', () => {
-    for (const name of ['request_user_input_async', 'send_user_message', ' Request_User_Input_Async ']) {
+    for (const name of ['send_user_message', ' Send_User_Message ']) {
       assert.equal(isQuestionAnsweredByPrompt(name), true, name);
     }
     // These wait in the agent's own picker: a prompt would be typed into it, or arrive after the answer.
-    for (const name of ['AskUserQuestion', 'question', 'request_user_input', 'ask_user']) {
+    for (const name of ['AskUserQuestion', 'question', 'request_user_input', 'request_user_input_async', 'ask_user']) {
       assert.equal(isQuestionAnsweredByPrompt(name), false, name);
     }
   });

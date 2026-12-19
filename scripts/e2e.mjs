@@ -14,10 +14,16 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadEnv } from 'vite';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+const buildEnv = loadEnv('production', path.join(ROOT_DIR, 'web'));
+
+function expectedArgs(value) {
+  return value?.trim() ? value.trim().split(/\s+/) : undefined;
+}
 const STATIC_DIR = path.resolve(__dirname, '../web/dist');
 const SERVER_DIST_DIR = path.resolve(__dirname, '../server/dist');
 
@@ -696,15 +702,13 @@ async function runSuite1(browser) {
       `Expected legacy-cache card to show "3d ago", got: ${oldCardText}`,
     );
 
-    // Recent pill active by default (aria-pressed="false" means flat Recent mode)
-    const toggleBtn = page.locator('aside button', { hasText: /^Recent$/ });
-    await toggleBtn.waitFor({ state: 'visible' });
-    assert.equal(await toggleBtn.getAttribute('aria-pressed'), 'false');
+    const workspaces = page.getByRole('tablist', { name: 'Workspaces' });
+    const statuses = page.getByRole('tablist', { name: 'Session status filters' });
+    const tunnel = page.getByRole('button', { name: 'Remote Tunnel' });
+    for (const control of [workspaces, statuses, tunnel]) assert.equal(await control.count(), 0);
 
-    // Switch to 'Web App' workspace tab -> filters strictly to checkout-ui
-    await page
-      .locator('[role="tablist"][aria-label="Workspaces"] [role="tab"]', { hasText: 'Web App' })
-      .click();
+    await page.setViewportSize(DESKTOP_VIEWPORT);
+    await workspaces.getByRole('tab', { name: /Web App/ }).click();
     await waitFor(
       async () => {
         const titles = await getCardTitles(page);
@@ -713,29 +717,28 @@ async function runSuite1(browser) {
       { label: 'Web App tab filters to checkout-ui only' },
     );
 
-    // Switch back to 'All' workspace tab
-    await page
-      .locator('[role="tablist"][aria-label="Workspaces"] [role="tab"]')
-      .first()
-      .click();
+    await workspaces.getByRole('tab', { name: /^All/ }).click();
     await waitFor(async () => (await getCardTitles(page)).length === 3, {
       label: 'All tab restores 3 cards',
     });
 
-    // Toggle Recent <-> Grouped
     await page.locator('aside button', { hasText: /^Recent$/ }).click();
-    const groupedBtn = page.locator('aside button', { hasText: /^Grouped$/ });
-    await groupedBtn.waitFor({ state: 'visible' });
-    assert.equal(await groupedBtn.getAttribute('aria-pressed'), 'true');
     const sectionHeaders = await page.locator('aside section h2').allTextContents();
     assert.ok(
       sectionHeaders.includes('Backend') && sectionHeaders.includes('Web App'),
       `Expected Backend and Web App group headers, got: ${JSON.stringify(sectionHeaders)}`,
     );
 
-    // Toggle back to Recent
-    await groupedBtn.click();
-    await page.locator('aside button', { hasText: /^Recent$/ }).waitFor({ state: 'visible' });
+    // Neither an open desktop dialog nor saved grouping and filters should leak onto mobile.
+    await statuses.getByRole('tab', { name: /Done/ }).click();
+    await tunnel.click();
+    const remoteAccess = page.getByRole('dialog', { name: 'Remote access' });
+    await remoteAccess.waitFor();
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await remoteAccess.waitFor({ state: 'detached' });
+    await waitFor(async () => (await getCardTitles(page)).length === 3, {
+      label: 'mobile restores all non-archived sessions',
+    });
     assert.equal(await page.locator('aside section h2').count(), 0);
 
     // Search button expands inline search & filters cleanly
@@ -755,8 +758,25 @@ async function runSuite1(browser) {
       label: 'clearing search restores 3 cards',
     });
 
+    // The terminal stays open and still has a title and history after the agent exits.
+    const previousAgents = client.snapshot.agents;
+    client.snapshot.agents = previousAgents.filter((a) => a.pane_id !== 'p-mid');
+    client.emit('event', { type: 'snapshot_refresh' });
+    await waitFor(async () => (await getCardTitles(page)).length === 2, { label: 'agent exited' });
+    assert.ok(!(await getCardTitles(page)).includes('checkout-ui'));
+    await page.setViewportSize(DESKTOP_VIEWPORT);
+    await page.locator('aside h3', { hasText: 'checkout-ui' }).waitFor();
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await page.locator('aside h3', { hasText: 'checkout-ui' }).waitFor({ state: 'detached' });
+    client.snapshot.agents = previousAgents;
+    client.emit('event', { type: 'snapshot_refresh' });
+    await page.locator('aside h3', { hasText: 'checkout-ui' }).waitFor();
+
     // Make the switcher scroll without disturbing the ranking fixture above.
-    for (let i = 1; i <= 10; i++) await client.createTab({ label: `Extra ${i}`, cwd: tmpDir });
+    for (let i = 1; i <= 10; i++) {
+      const { paneId } = await client.createTab({ label: `Extra ${i}`, cwd: tmpDir });
+      client.snapshot.agents.push({ pane_id: paneId, kind: 'codex', status: 'idle' });
+    }
     client.emit('event', { type: 'snapshot_refresh' });
     await page.locator('aside h3', { hasText: 'Extra 10' }).waitFor();
     const switcher = page.getByRole('dialog', { name: 'Quick switcher' });
@@ -824,14 +844,55 @@ async function runSuite1(browser) {
     assert.equal(await composer.inputValue(), 'gateway draft');
     assert.ok(await send.isEnabled());
 
+    // Reload keeps the right draft, including references to completed uploads.
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('aside h3', { hasText: 'api-gateway' }).click();
+    await attachment.waitFor();
+    assert.equal(await composer.inputValue(), 'gateway draft');
+    let rejectSend;
+    client.promptAgent = () => new Promise((_, reject) => { rejectSend = reject; });
+    await send.click();
+    await waitFor(() => Boolean(rejectSend), { label: 'Herdr received the pending message' });
+    assert.equal(await composer.inputValue(), 'gateway draft');
+    assert.ok(await send.isDisabled());
+    ctx.assertNoErrors();
+    const failure = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/pane/p-new/prompt' && response.status() === 500
+    );
+    rejectSend(new Error('Mock delivery failed'));
+    assert.match(await (await failure).text(), /Mock delivery failed/);
+    await page.getByRole('alert').filter({ hasText: 'not confirmed' }).waitFor();
+    // Chromium logs the deliberately rejected POST as a network error.
+    if (/^console.error: Failed to load resource: .*status of 500\b/.test(ctx.errors[0])) ctx.errors.shift();
+    assert.equal(await composer.inputValue(), 'gateway draft');
+    assert.ok(await attachment.isVisible());
+    await attachment.click();
+    let acceptSend;
+    client.promptAgent = () => new Promise((resolve) => { acceptSend = resolve; });
+    await send.click();
+    await waitFor(() => Boolean(acceptSend), { label: 'retry is in flight' });
+    await composer.fill('next draft');
+    acceptSend();
+    await page.getByText('Sent', { exact: true }).waitFor();
+    assert.equal(await composer.inputValue(), 'next draft', 'Acknowledging an older message must not erase new edits');
+    client.promptAgent = async () => {};
+    await send.click();
+    await waitFor(async () => !(await composer.inputValue()), { label: 'confirmed message cleared' });
+    await composer.fill('belongs to terminal-1');
+
     // Unlike a transient disconnect, a replacement terminal can reuse the old pane ID.
     client.snapshot.panes.find((p) => p.pane_id === 'p-new').terminal_id = 'terminal-2';
     client.snapshot.tabs.find((t) => t.tab_id === 't-new').label = 'replacement-terminal';
     client.emit('event', { type: 'snapshot_refresh' });
+    await page.locator('aside h3', { hasText: 'replacement-terminal' }).click();
     await page.locator('main header h2', { hasText: 'replacement-terminal' }).waitFor();
     assert.equal(await composer.inputValue(), '');
     assert.equal(await attachment.count(), 0, 'Replacement terminal inherited the prior image');
     assert.ok(await send.isDisabled());
+    await client.closePane('p-new');
+    client.emit('event', { type: 'snapshot_refresh' });
+    await page.locator('aside').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('main').isVisible(), false, 'An external close must not navigate to a different conversation');
 
     await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
     ctx.assertNoErrors();
@@ -981,7 +1042,7 @@ async function runSuite2(browser) {
     });
     let heldArchive;
     await page.route(gatewayUrl, (route) => { heldArchive = route; }, { times: 1 });
-    await page.getByRole('button', { name: 'Actions for api-gateway', exact: true }).click();
+    await page.locator('aside h3', { hasText: 'api-gateway' }).click({ button: 'right' });
     await actionSheet.getByRole('button', { name: /Archive Session/ }).click();
     await waitFor(() => heldArchive, { label: 'intercepted api-gateway archive' });
     const [, stale] = await Promise.all([gatewayChanged(true), heldArchive.fetch()]);
@@ -991,9 +1052,7 @@ async function runSuite2(browser) {
     assert.deepEqual(app.archiveManager.getArchived('local'), ['p-mid']);
     assert.deepEqual(await getCardTitles(page), ['api-gateway'], 'Late archive overwrote a newer client restore');
 
-    // Archived tab shows checkout-ui + Restore button
-    const statusBar = page.locator('[role="tablist"][aria-label="Session status filters"]');
-    await statusBar.locator('[role="tab"]', { hasText: 'Archived' }).click();
+    await page.getByRole('button', { name: 'Archived sessions' }).click();
     await waitFor(
       async () => {
         const titles = await getCardTitles(page);
@@ -1003,8 +1062,7 @@ async function runSuite2(browser) {
     );
     await page.locator('button[aria-label="Restore checkout-ui"]').waitFor({ state: 'visible' });
 
-    // Return to All tab
-    await statusBar.locator('[role="tab"]', { hasText: /^All/ }).click();
+    await page.getByRole('button', { name: 'View active sessions' }).click();
     await waitFor(async () => (await getCardTitles(page)).length === 1, {
       label: 'All tab shows 1 active card',
     });
@@ -1049,7 +1107,7 @@ async function runSuite2(browser) {
     );
 
     // Open Action Sheet on p-new -> inline Rename to 'Gateway v2'
-    await page.locator('button[aria-label="Actions for api-gateway"]').click();
+    await page.locator('aside h3', { hasText: 'api-gateway' }).click({ button: 'right' });
     await actionSheet.waitFor({ state: 'visible' });
     await actionSheet.getByRole('button', { name: /Rename Session/ }).click();
     const renameInput = actionSheet.locator('input[placeholder="Session title"]');
@@ -1070,12 +1128,9 @@ async function runSuite2(browser) {
       `Expected renameTab('t-new', 'Gateway v2'), got: ${JSON.stringify(renameCalls)}`,
     );
 
-    // Open Action Sheet -> 2-tap Close Session in Herdr
-    await page.locator('button[aria-label="Actions for Gateway v2"]').click();
-    await actionSheet.waitFor({ state: 'visible' });
+    // Closing a running session belongs to the list and requires confirmation.
+    await page.locator('aside h3', { hasText: 'Gateway v2' }).click({ button: 'right' });
     await actionSheet.getByRole('button', { name: /Close Session in Herdr/ }).click();
-
-    // 1st tap shows confirm prompt and MUST NOT call closePane yet
     const confirmBtn = actionSheet.getByRole('button', { name: /Tap again to terminate terminal/ });
     await confirmBtn.waitFor({ state: 'visible' });
     assert.equal(
@@ -1215,6 +1270,9 @@ async function runSuite3(browser) {
     const modal = page.locator('.modal-viewport > div');
     await modal.waitFor({ state: 'visible' });
 
+    const launch = modal.locator('button[type="submit"]');
+    await launch.getByText('Launch Codex CLI', { exact: true }).waitFor();
+    await modal.locator('summary', { hasText: 'Agent' }).click();
     // Verify primary grid + More agents button
     await modal.locator('button[type="button"]', { hasText: 'Claude Code' }).waitFor({ state: 'visible' });
     const moreBtn = modal.locator('button[type="button"]', { hasText: /More agents \(\d+\)/ });
@@ -1256,6 +1314,7 @@ async function runSuite3(browser) {
     await moreBtn.click();
 
     // Pick beta-service folder chip & verify stability for >3.1s across live snapshot updates
+    await modal.locator('summary', { hasText: 'Folder' }).click();
     const betaChip = modal.locator('button', { hasText: 'beta-service' });
     await betaChip.waitFor({ state: 'visible' });
     await betaChip.click();
@@ -1277,7 +1336,10 @@ async function runSuite3(browser) {
     await page.evaluate(() => {
       window.__scrollToCalls = 0;
     });
+    await modal.locator('summary', { hasText: 'More options' }).click();
+    assert.equal(await modal.getByRole('button', { name: 'Split', exact: true }).count(), 0);
     const nameInput = modal.locator('input[placeholder="Session name (optional)"]');
+    assert.equal(await modal.getByLabel('CLI arguments').inputValue(), '', 'Gemini must not inherit Codex flags');
     await nameInput.focus();
 
     const jitters = [
@@ -1306,6 +1368,22 @@ async function runSuite3(browser) {
     assert.equal(scrollToCalls, 0, `Expected window.scrollTo called 0 times during typing, got ${scrollToCalls}`);
 
     await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
+    await modal.getByRole('button', { name: 'Close sheet' }).click();
+    await page.locator('aside header button[aria-label="New Session"]').click();
+    await page.route('**/api/session/create', (route) =>
+      route.fulfill({ json: { ok: true } })
+    );
+    const [request] = await Promise.all([
+      page.waitForRequest('**/api/session/create'),
+      modal.getByRole('button', { name: 'Launch Codex CLI' }).click(),
+    ]);
+    const payload = request.postDataJSON();
+    assert.equal(payload.agentKind, 'codex');
+    assert.deepEqual(payload.args, expectedArgs(buildEnv.VITE_CODEX_ARGS));
+    assert.equal(payload.mode, 'tab');
+    assert.equal(payload.cwd, cwdAlpha);
+    assert.equal(payload.workspaceId, 'ws-1');
+    assert.equal(payload.label, undefined);
     ctx.assertNoErrors();
   } finally {
     if (ctx) await ctx.context.close().catch(() => {});
@@ -1362,7 +1440,10 @@ async function runSuite4(browser) {
           agent_status: 'unknown',
         },
       ],
-      agents: [{ pane_id: 'p-gemini', kind: 'gemini', status: 'idle' }],
+      agents: [
+        { pane_id: 'p-gemini', kind: 'gemini', status: 'idle' },
+        { pane_id: 'p-gemini-fresh', kind: 'gemini', status: 'idle' },
+      ],
     };
 
     const geminiMd = '**Hello** from Gemini!\n\n```python\nprint(1)\n```';
@@ -1433,22 +1514,13 @@ async function runSuite4(browser) {
     const page = await ctx.newPage();
     await page.goto(srv.baseUrl, { waitUntil: 'networkidle' });
 
-    // Verify Gemini CLI v0.35.2 startup pane Home card: blue Gemini badge (NOT Shell) & clean "Ready for input" preview (NOT "no sandbox")
     const geminiFreshCard = page.locator('aside [role="button"]', {
       has: page.locator('h3', { hasText: /^gemini$/ }),
     });
     await geminiFreshCard.waitFor({ state: 'visible' });
-    await geminiFreshCard.locator('span', { hasText: /^Gemini$/ }).waitFor({ state: 'visible' });
-    assert.equal(
-      await geminiFreshCard.locator('span', { hasText: /^Shell$/ }).count(),
-      0,
-      'Gemini startup pane must NOT show a Shell badge',
-    );
-    const geminiFreshCardText = await geminiFreshCard.textContent();
-    assert.ok(
-      geminiFreshCardText?.includes('Ready for input'),
-      `Expected clean "Ready for input" preview on Gemini Home card, got: ${geminiFreshCardText}`,
-    );
+    assert.match(await geminiFreshCard.getAttribute('aria-description'), /^Gemini,/);
+    const geminiFreshCardText = await geminiFreshCard.innerText();
+    assert.equal(geminiFreshCardText.split('\n').includes('Gemini'), false);
     for (const forbidden of ['no sandbox', 'Type your message', '& gemini', 'Tips for getting started']) {
       assert.ok(
         !geminiFreshCardText?.includes(forbidden),
@@ -1486,7 +1558,13 @@ async function runSuite4(browser) {
     await page.locator('aside header button[aria-label="New Session"]').click();
     const modal = page.locator('.modal-viewport > div');
     await modal.waitFor({ state: 'visible' });
-    await modal.locator('button[type="submit"]').click();
+    await modal.locator('summary', { hasText: 'Agent' }).click();
+    await modal.locator('button[type="button"]', { hasText: 'Claude Code' }).click();
+    const [claudeRequest] = await Promise.all([
+      page.waitForRequest('**/api/session/create'),
+      modal.locator('button[type="submit"]').click(),
+    ]);
+    assert.deepEqual(claudeRequest.postDataJSON().args, expectedArgs(buildEnv.VITE_CLAUDE_ARGS));
 
     // Verify 0ms Branded Welcome Canvas: Claude Code + Starting Claude…, ZERO PowerShell leak, disabled starters
     await main.locator('h3', { hasText: 'Claude Code' }).waitFor({ state: 'visible' });
@@ -1741,8 +1819,19 @@ async function runSuite5(browser) {
     assert.ok((await psCode.locator('[class*="hljs-"]').count()) > 0, 'PowerShell block should be highlighted');
 
     // 4. Diff green (+) and red (-) lines
-    await md.locator('div.text-emerald-300', { hasText: '+const newTimeout = 5000;' }).waitFor({ state: 'visible' });
-    await md.locator('div.text-rose-300', { hasText: '-const oldTimeout = 1000;' }).waitFor({ state: 'visible' });
+    for (const line of ['+const newTimeout = 5000;', '-const oldTimeout = 1000;']) {
+      const row = md.getByText(line, { exact: true });
+      await row.waitFor({ state: 'visible' });
+      const [red, green, blue] = await row.evaluate((el) => {
+        // Resolve the computed color to sRGB, including Tailwind's OKLCH colors.
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.fillStyle = getComputedStyle(el).color;
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      });
+      assert.ok(line.startsWith('+') ? green > Math.max(red, blue) : red > Math.max(green, blue),
+        `Unexpected diff color rgb(${red}, ${green}, ${blue}) for ${line}`);
+    }
 
     // 5. GFM checkboxes
     const checkboxes = md.locator('input[type="checkbox"]');
@@ -2105,7 +2194,20 @@ async function runSuite6(browser) {
         payload: {
           type: 'message',
           role: 'assistant',
-          content: [{ type: 'output_text', text: 'Structured **Codex** transcript verified.' }],
+          content: [{
+            type: 'output_text',
+            text: 'Structured **Codex** transcript verified.\n\n<oai-mem-citation>\n<citation_entries>\nMEMORY.md:7-9|note=[fixture]\n</citation_entries>\n<rollout_ids>\nfixture-id\n</rollout_ids>\n</oai-mem-citation>',
+          }],
+        },
+      },
+      {
+        type: 'response_item',
+        timestamp: nowIso,
+        payload: {
+          type: 'function_call',
+          call_id: 'live-step',
+          name: 'live_work_step',
+          arguments: '{}',
         },
       },
       {
@@ -2119,7 +2221,7 @@ async function runSuite6(browser) {
             questions: [
               {
                 title: 'Choose a plan',
-                options: ['1. Inspect layout', '2. Review diff', '3. Run tests'],
+                options: ['Inspect layout', 'Review diff', 'Run tests'],
               },
             ],
           }),
@@ -2263,7 +2365,7 @@ async function runSuite6(browser) {
     // Check Claude
     await page.locator('aside [role="button"]', { hasText: 'Claude Task' }).click();
     await main.locator('.md-content strong', { hasText: 'Claude' }).waitFor({ state: 'visible' });
-    await main.locator('span', { hasText: /^Claude$/ }).first().waitFor({ state: 'visible' });
+    assert.equal(await main.locator('span', { hasText: /^Claude$/ }).count(), 0, 'No repeated assistant labels');
     assert.ok((await main.textContent())?.includes('Structured Claude transcript verified.'));
     // An answered question shows its options, but a tap must not send one as a new prompt.
     const askCard = main.getByTestId('structured-question-card').filter({ hasText: 'Which check first?' });
@@ -2279,13 +2381,26 @@ async function runSuite6(browser) {
     const codexCard = page.locator('aside [role="button"]', { hasText: 'Codex Task' });
     const codexReply = main.locator('.md-content strong', { hasText: 'Codex' });
     const codexPreview = 'Structured Codex transcript verified.';
+    assert.doesNotMatch(await codexCard.innerText(), /oai-mem-citation|MEMORY\.md/);
     await codexCard.click();
     await codexReply.waitFor({ state: 'visible' });
-    // Two Codex turns in the fixture, so two assistant labels.
-    await main.locator('span', { hasText: /^Codex$/ }).first().waitFor({ state: 'visible' });
+    assert.equal(await main.locator('span', { hasText: /^Codex$/ }).count(), 0, 'No repeated assistant labels');
     const codexDom = await main.textContent();
     assert.ok(codexDom.includes('hello codex'));
     assert.ok(codexDom.includes(codexPreview));
+    assert.doesNotMatch(codexDom, /oai-mem-citation|MEMORY\.md|fixture-id/);
+    assert.equal(await main.locator('header p').count(), 0, 'No folder/status subtitle on mobile');
+    assert.equal(await main.getByRole('button', { name: 'Session actions' }).count(), 0);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text) => { window.copiedResponse = text; } },
+      });
+    });
+    await main.getByRole('button', { name: 'Copy response', exact: true }).last().click();
+    assert.equal(await page.evaluate(() => window.copiedResponse), 'Structured **Codex** transcript verified.');
+    await main.getByRole('button', { name: 'Copy response', exact: true }).first().click();
+    assert.equal(await page.evaluate(() => window.copiedResponse), 'Checks finished with one failure.');
     assert.ok(!codexDom.includes('HIDDEN_WRAPPER_JUNK'), 'Codex wrapper leaked');
     assert.ok(!codexDom.includes('OpenAI Codex (v0.1.0)'), 'Codex raw banner leaked');
 
@@ -2294,10 +2409,10 @@ async function runSuite6(browser) {
     assert.ok(!codexDom.includes('tools.exec_command'), 'Raw exec script leaked into a tool row');
     const failedRow = main.locator('button', { hasText: 'Shell · npm test -- --grep fold' });
     await failedRow.waitFor({ state: 'visible' });
-    const fold = main.getByTestId('tool-fold');
+    const fold = main.getByTestId('tool-fold').first();
     await fold.waitFor({ state: 'visible' });
-    assert.equal(await fold.count(), 1, 'Expected exactly one folded finished turn');
-    assert.match(await fold.innerText(), /Ran 2 commands · 1 edit/);
+    assert.equal(await main.getByTestId('tool-fold').count(), 2, 'One summary per turn, including live steps');
+    assert.match(await fold.innerText(), /Ran 2 commands, 1 edit/);
     assert.ok(!(await main.textContent()).includes('Shell · git status --short'), 'Folded steps must be hidden');
     await fold.click();
     await main.locator('button', { hasText: 'Shell · git status --short' }).waitFor({ state: 'visible' });
@@ -2311,23 +2426,43 @@ async function runSuite6(browser) {
     await main.locator('pre', { hasText: 'FOLD_FAILURE_DETAIL' }).waitFor({ state: 'visible' });
     assert.ok((await main.textContent()).includes('[exit code 1]'), 'Failed command shows its exit code');
 
+    const liveFold = main.getByTestId('tool-fold').last();
+    assert.equal(await liveFold.getAttribute('aria-expanded'), 'false');
+    assert.ok(!(await main.innerText()).includes('live_work_step'));
     // Verify Codex request_user_input_async renders as a clickable structured question card
     const qCard = main.getByTestId('structured-question-card');
     await qCard.waitFor({ state: 'visible' });
     assert.equal(await qCard.getByTestId('structured-question-option').count(), 3);
+    const setScreen = (clean) => { client.paneContent['p-codex'] = { ansi: clean, clean }; };
+    setScreen('• Queued follow-up inputs\n  ? 1 question\n  shift+← to answer\n› Draft');
+    const originalKeys = client.sendKeys.bind(client);
+    const beforeChoice = client.calls.length;
+    client.sendKeys = async (id, keys) => {
+      await originalKeys(id, keys);
+      if (keys[0] === 'Enter') return setScreen(codexVisible);
+      const second = keys[0] === 'Down';
+      setScreen([
+        '• Queued follow-up inputs', 'Choose a plan',
+        second ? '  1. Inspect layout' : '› 1. Inspect layout',
+        second ? '› 2. Review diff' : '  2. Review diff',
+        '  3. Run tests', '  4. Other', 'enter submit   ctrl+] skip   shift+→ main prompt',
+      ].join('\n'));
+    };
     await qCard.getByTestId('structured-question-option').nth(1).click();
-    await waitFor(
-      () =>
-        client.calls.some(
-          (c) => c.method === 'promptAgent' && c.args[0] === 'p-codex' && c.args[1] === '2. Review diff',
-        ),
-      { label: 'Clicking Codex request_user_input_async option sends the selected choice' },
-    );
+    await qCard.getByText('Sent: Review diff').waitFor({ timeout: 5000 });
+    client.sendKeys = originalKeys;
+    const actions = client.calls.slice(beforeChoice);
+    assert.deepEqual(actions.filter(c => c.method === 'sendKeys').flatMap(c => c.args[1]),
+      ['Shift+Left', 'Down', 'Enter']);
+    assert.ok(!actions.some(c => ['promptAgent', 'sendText'].includes(c.method)));
+    client.calls.length = beforeChoice;
 
-    // Verify 1-tap Shift+Left button on Codex composer sends ['Shift+Left']
-    const shiftLeftBtn = main.getByRole('button', { name: 'Send Shift+Left' });
+    // Mobile keeps optional keys in the keyboard tray.
+    await main.getByRole('button', { name: 'Toggle terminal keys' }).click();
+    const shiftLeftBtn = main.getByRole('button', { name: '⇧←', exact: true });
     await shiftLeftBtn.waitFor({ state: 'visible' });
     await shiftLeftBtn.click();
+    await main.getByRole('button', { name: 'Toggle terminal keys' }).click();
     await waitFor(
       () =>
         client.calls.some(
@@ -2380,13 +2515,17 @@ async function runSuite6(browser) {
     await showCodex(codexVisible);
     await picker.waitFor({ state: 'hidden' });
 
-    // Only the reply where the effort changed is marked, not every reply.
+    // Only desktop shows model changes in the transcript.
+    await page.setViewportSize(DESKTOP_VIEWPORT);
     const modelMarks = main.getByTestId('reply-model-change');
     assert.equal(await modelMarks.count(), 1, 'Expected one model/effort change marker');
     assert.equal((await modelMarks.innerText()).trim(), '· gpt-5-codex · high');
 
     // The composer shows the model and effort in use, fits a 320px screen, and opens Codex's /model.
     const modelChip = main.getByTestId('composer-model-chip');
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await modelChip.waitFor({ state: 'hidden' });
+    await main.getByRole('button', { name: 'Toggle terminal keys' }).click();
     await modelChip.waitFor({ state: 'visible' });
     assert.equal((await modelChip.innerText()).trim(), 'gpt-5-codex · high');
     await page.setViewportSize({ width: 320, height: 568 });
@@ -2415,9 +2554,15 @@ async function runSuite6(browser) {
         label: `Model chip can't be tapped while ${status}`,
       });
     }
-    const workingModel = main.getByTestId('working-model');
-    await workingModel.waitFor({ state: 'visible' });
-    assert.equal((await workingModel.innerText()).trim(), 'gpt-5-codex · high');
+    assert.equal(await main.getByRole('button', { name: 'Approve', exact: true }).count(), 0);
+    await showCodex('• Messages to be submitted after next tool call (press esc to interrupt and send immediately)\n  ↳ Follow up');
+    const queuedNotice = main.getByText('Message queued.', { exact: false });
+    await queuedNotice.waitFor();
+    await showCodex(codexVisible);
+    await queuedNotice.waitFor({ state: 'hidden' });
+    assert.equal(await liveFold.getAttribute('aria-expanded'), 'false');
+    await liveFold.click();
+    await main.locator('button', { hasText: 'live_work_step' }).waitFor();
     setCodexStatus('idle');
     await waitFor(async () => (await modelChip.count()) === 1 && !(await modelChip.isDisabled()), {
       label: 'Model chip can be tapped again once Codex is idle',
@@ -2427,7 +2572,8 @@ async function runSuite6(browser) {
     await back.click();
     await page.locator('aside [role="button"]', { hasText: 'Copilot Task' }).click();
     await main.locator('.md-content strong', { hasText: 'Copilot' }).waitFor({ state: 'visible' });
-    await main.locator('span', { hasText: /^Copilot$/ }).waitFor({ state: 'visible' });
+    assert.equal(await main.locator('span', { hasText: /^Copilot$/ }).count(), 0, 'No repeated assistant labels');
+    await main.getByTestId('tool-fold').click();
     await main.getByText('view · package.json').waitFor({ state: 'visible' });
     const copilotDom = await main.textContent();
     assert.ok(copilotDom.includes('Structured Copilot transcript verified.'));
@@ -2481,6 +2627,7 @@ async function runSuite6(browser) {
       const main2 = page2.locator('main');
       const cachedBadge = main2.getByTestId('chat-cached-badge');
       await cachedBadge.waitFor({ state: 'visible', timeout: 8000 });
+      assert.doesNotMatch(await main2.innerText(), /oai-mem-citation|MEMORY\.md|fixture-id/);
       assert.ok(
         (await main2.textContent()).includes('Structured Codex transcript verified.'),
         'The saved copy shows the conversation before the live read',
@@ -2610,8 +2757,28 @@ async function runSuite7(browser) {
       'Shell pane must NOT route commands to promptAgent',
     );
 
-    // 2. Switch to Term -> toggle Live mode -> type 'hi' + Backspace
-    await page.locator('main header button', { hasText: /^Term$/ }).click();
+    // Only desktop offers the separate snapshot view.
+    const terminalTab = page.locator('main header button', { hasText: /^Terminal$/ });
+    assert.equal(await terminalTab.count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Session actions' }).count(), 0);
+    await page.setViewportSize({ width: 800, height: 700 });
+    await terminalTab.click();
+    const terminal = page.locator('main .xterm');
+    await terminal.waitFor();
+    const actions = page.getByRole('button', { name: 'Session actions' });
+    await actions.click();
+    const scrolling = page.getByRole('checkbox', { name: 'Horizontal scrolling' });
+    assert.equal(await scrolling.isChecked(), false);
+    const fitWidth = (await terminal.boundingBox()).width;
+    await scrolling.check();
+    await waitFor(async () => (await terminal.boundingBox()).width > fitWidth,
+      { label: 'wide terminal can scroll horizontally' });
+    await scrolling.uncheck();
+    await actions.click();
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await terminal.waitFor({ state: 'detached' });
+    assert.equal(await terminalTab.count(), 0);
+    assert.equal(panes.streams.length, 0, 'Returning to mobile must not take over the terminal');
     await page.locator('button[aria-label="Switch to live keys mode"]').click();
 
     const liveInput = page.locator('input[placeholder="Live keys (type / IME)…"]');
@@ -2638,9 +2805,23 @@ async function runSuite7(browser) {
       { label: 'Live mode sent sendText(hi) and sendKeys([Backspace])' },
     );
 
+    // A shell is accessible by direct link but only joins the mobile list after agent detection.
+    await page.getByRole('button', { name: 'Back to sessions' }).click();
+    await page.locator('aside').getByText('No active sessions', { exact: true }).waitFor();
+    client.snapshot.panes[0].agent = 'codex';
+    client.snapshot.panes[0].agent_status = 'idle';
+    client.snapshot.agents.push({ pane_id: 'p-shell', kind: 'codex', status: 'idle' });
+    client.emit('event', { type: 'snapshot_refresh' });
+    await page.locator('aside h3').first().click();
+    await page.locator('main header h2').waitFor();
     // 3. TUI on a session opens THAT session (not whatever the computer's Herdr TUI shows).
     const sessionTitle = (await page.locator('main header h2').innerText()).trim();
-    await page.locator('main header button', { hasText: /^TUI$/ }).click();
+    const openSessionTerminal = async () => {
+      await page.getByRole('button', { name: 'Back to sessions' }).click();
+      await page.locator('aside [role="button"]').first().click({ button: 'right' });
+      await page.getByRole('button', { name: 'Open terminal', exact: true }).click();
+    };
+    await openSessionTerminal();
     await waitFor(() => panes.streams.length === 1, { label: 'TUI opened the session pane stream' });
     assert.equal(panes.streams[0].opts.paneId, 'p-shell');
     await waitFor(
@@ -2687,11 +2868,11 @@ async function runSuite7(browser) {
       label: 'visible page opened the session again',
     });
 
-    // Back to the session list lets it go too; TUI on the session again re-attaches.
-    await page.locator('button[aria-label="Back to sessions"]').click();
-    await waitFor(() => panes.streams[1].closed, { label: 'back to the list let the pane go' });
-    await page.locator('aside [role="button"]').first().click();
-    await page.locator('main header button', { hasText: /^TUI$/ }).click();
+    await page.getByRole('button', { name: 'Back to chat' }).click();
+    await waitFor(() => panes.streams[1].closed, { label: 'back to chat releases the terminal' });
+    await page.locator('main textarea').waitFor();
+    assert.equal((await page.locator('main header h2').innerText()).trim(), sessionTitle);
+    await openSessionTerminal();
     await waitFor(() => panes.streams.length === 3 && !panes.streams[2].closed, {
       label: 'TUI on the session opened it again',
     });
@@ -2826,11 +3007,12 @@ async function runSuite8(browser) {
     iosCtx = null;
 
     // Part C: 3 Deep-Link Navigation Channels (Alpha <-> Beta + dismissing open modals)
-    // Start on Alpha with NotificationsModal open
+    // Open notification settings from the list while Alpha is selected.
     await page.locator('aside [role="button"]', { hasText: 'Alpha' }).click();
-    await page.locator('main header h2', { hasText: 'Alpha' }).waitFor({ state: 'visible' });
-    await page.locator('button[aria-label="Session actions"]').click();
-    await page.locator('main button', { hasText: /^Notifications$/ }).click();
+    await page.locator('main header h2', { hasText: 'Alpha' }).click();
+    assert.equal(await page.getByRole('dialog', { name: 'Quick switcher' }).count(), 0);
+    await page.getByRole('button', { name: 'Back to sessions' }).click();
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click();
     await page.locator('button[aria-label="Close notifications"]').waitFor({ state: 'visible' });
 
     // Channel 1: Cache Storage 'herdr-nav-v1' + focus wake (dropped postMessage fallback)
@@ -2855,8 +3037,8 @@ async function runSuite8(browser) {
     await page.locator('main header h2', { hasText: 'Beta' }).waitFor({ state: 'visible' });
 
     // Channel 2: BroadcastChannel('herdr-nav') while NewSessionModal is open
-    await page.locator('button[aria-label="Session actions"]').click();
-    await page.locator('main button', { hasText: /^New Session$/ }).click();
+    await page.getByRole('button', { name: 'Back to sessions' }).click();
+    await page.getByRole('button', { name: 'New Session', exact: true }).first().click();
     await page.locator('.modal-viewport > div').waitFor({ state: 'visible' });
 
     await page.evaluate(() => {
@@ -2890,7 +3072,7 @@ async function runSuite8(browser) {
 }
 
 // ---------------------------------------------------------------------------
-// Suite 9: iOS Standalone PWA 58px Safe-Top Clearance & Frosted Header Modes
+// Suite 9: iOS standalone safe area and header placement
 // ---------------------------------------------------------------------------
 
 async function runSuite9(browser) {
@@ -2927,11 +3109,12 @@ async function runSuite9(browser) {
     };
 
     const client = new MockHerdrClient(snapshot, { 'p-1': { ansi: 'Ready', clean: 'Ready' } });
-    const srv = await startIsolatedServer(tmpDir, { herdrClient: client });
+    const srv = await startIsolatedServer(tmpDir, { herdrClient: client, paneStreamFactory: createFakePaneStreams().factory });
     app = srv.app;
 
     // Part A: Simulated iPhone Standalone PWA (390x844, navigator.standalone = true, env safe-area = 0px)
     pwaCtx = await createTrackedContext(browser, {
+      hasTouch: true,
       viewport: MOBILE_VIEWPORT,
       userAgent: IPHONE_UA,
     });
@@ -2949,19 +3132,23 @@ async function runSuite9(browser) {
     const pwaPage = await pwaCtx.newPage();
     await pwaPage.goto(srv.baseUrl, { waitUntil: 'networkidle' });
 
-    const pwaMetrics = await pwaPage.evaluate(() => {
-      const safeTopVar = window
-        .getComputedStyle(document.documentElement)
-        .getPropertyValue('--safe-top-effective')
-        .trim();
-      const homeHeader = document.querySelector('aside header');
-      const homePaddingTop = homeHeader ? window.getComputedStyle(homeHeader).paddingTop : '';
-      return { safeTopVar, homePaddingTop };
-    });
-    assert.equal(pwaMetrics.safeTopVar, '58px', `Expected --safe-top-effective: 58px, got ${pwaMetrics.safeTopVar}`);
-    assert.equal(pwaMetrics.homePaddingTop, '58px', `Expected Home header padding-top: 58px, got ${pwaMetrics.homePaddingTop}`);
+    // With a default status bar iOS can already exclude the status area from the viewport.
+    const homeHeader = pwaPage.locator('aside header');
+    const paddingTop = (header) => header.evaluate((el) => getComputedStyle(el).paddingTop);
+    assert.equal(await paddingTop(homeHeader), '0px', 'Do not reserve a second status bar');
 
-    // Enter Chat view -> main header is absolute with 58px padding-top
+    // Simulate an edge-to-edge viewport, including a subsequent rotation.
+    const cdp = await pwaCtx.context.newCDPSession(pwaPage);
+    const setInset = async (top) => {
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top } });
+      await waitFor(async () => (await paddingTop(homeHeader)) === top + 'px', {
+        label: 'Home follows the safe area without adding extra padding',
+      });
+    };
+    await setInset(62);
+    await setInset(0);
+    await setInset(47);
+
     await pwaPage.locator('aside [role="button"]', { hasText: 'pwa-app' }).click();
     await pwaPage.locator('main header h2', { hasText: 'pwa-app' }).waitFor({ state: 'visible' });
     const chatHeader = await pwaPage.locator('main header').evaluate((el) => {
@@ -2969,16 +3156,22 @@ async function runSuite9(browser) {
       return { position: cs.position, paddingTop: cs.paddingTop };
     });
     assert.equal(chatHeader.position, 'absolute', `Expected Chat header position: absolute, got ${chatHeader.position}`);
-    assert.equal(chatHeader.paddingTop, '58px', `Expected Chat header padding-top: 58px, got ${chatHeader.paddingTop}`);
+    assert.equal(chatHeader.paddingTop, '47px');
+    await pwaPage.setViewportSize({ width: 874, height: 402 });
+    assert.equal(await pwaPage.locator('aside').isVisible(), false, 'Touch landscape keeps a single column');
+    assert.ok(await pwaPage.getByRole('button', { name: 'Back to sessions' }).isVisible());
+    await pwaPage.setViewportSize(MOBILE_VIEWPORT);
 
-    // Switch to Term view -> main header is relative
-    await pwaPage.locator('main header button', { hasText: /^Term$/ }).click();
+    await pwaPage.getByRole('button', { name: 'Back to sessions' }).click();
+    await pwaPage.locator('aside h3').first().click({ button: 'right' });
+    await pwaPage.getByRole('button', { name: 'Open terminal', exact: true }).click();
+    await pwaPage.getByRole('button', { name: 'Back to chat' }).waitFor();
     const termHeader = await pwaPage.locator('main header').evaluate((el) => {
       const cs = window.getComputedStyle(el);
       return { position: cs.position, paddingTop: cs.paddingTop };
     });
     assert.equal(termHeader.position, 'relative', `Expected Term header position: relative, got ${termHeader.position}`);
-    assert.equal(termHeader.paddingTop, '58px', `Expected Term header padding-top: 58px, got ${termHeader.paddingTop}`);
+    assert.equal(termHeader.paddingTop, '47px');
 
     await assertNoHorizontalOverflow(pwaPage, MOBILE_VIEWPORT.width);
     pwaCtx.assertNoErrors();
@@ -3146,15 +3339,15 @@ async function runSuite10(browser) {
     assert.equal(await composer.inputValue(), '', 'Local draft leaked into the matching remote pane');
     await composer.fill('remote draft');
 
-    // The remote identity and session title must both fit beside the mobile mode switch.
+    // The remote identity and session title must both fit on a narrow phone.
     await page.locator('aside h3', { hasText: 'GPU Trainer' }).click();
     await page.setViewportSize({ width: 320, height: 568 });
     const header = page.locator('main header');
     const title = await header.locator('h2', { hasText: 'GPU Trainer' }).boundingBox();
     const badge = await header.locator('span:visible', { hasText: 'gpu-box' }).first().boundingBox();
-    const chat = await header.getByRole('button', { name: 'Chat', exact: true }).boundingBox();
+    assert.equal(await header.getByRole('button', { name: /^(Chat|Terminal)$/ }).count(), 0);
     assert.ok(title && title.width > 0, 'Remote title collapsed on a 320px screen');
-    assert.ok(badge && badge.width > 0 && chat && badge.x + badge.width <= chat.x, 'Remote badge overlaps Chat');
+    assert.ok(badge && badge.width > 0 && badge.x + badge.width <= 320, 'Remote badge exceeds the screen');
     await assertNoHorizontalOverflow(page, 320);
     await page.setViewportSize(DESKTOP_VIEWPORT);
 
@@ -3350,9 +3543,8 @@ async function runSuite11(browser) {
       `Expected unclipped resting textarea height (scrollHeight=${composerBox.scrollHeight}, clientHeight=${composerBox.clientHeight})`,
     );
 
-    const slashBtn = page.locator('button[aria-label="Slash commands and skills"]');
-    await slashBtn.waitFor({ state: 'visible' });
-    await slashBtn.click();
+    assert.equal(await page.getByRole('button', { name: 'Slash commands and skills' }).count(), 0);
+    await textarea.fill('/');
 
     const listbox = page.getByRole('listbox', { name: 'Command suggestions' });
     await listbox.waitFor({ state: 'visible' });
@@ -3893,18 +4085,10 @@ async function runSuite12(browser) {
     await page.goto(mainSrv.baseUrl, { waitUntil: 'networkidle' });
 
     // (Part 4 mobile Home checks before navigating into chat)
-    // Verify Recent/Grouped toggle fits fully inside 390px viewport
-    const mobileGroupToggle = page
-      .locator('aside button')
-      .filter({ hasText: /^(Recent|Grouped)$/ })
-      .first();
-    await mobileGroupToggle.waitFor({ state: 'visible' });
-    const mobileToggleBox = await mobileGroupToggle.boundingBox();
-    assert.ok(mobileToggleBox, 'Expected Recent/Grouped toggle bounding box on mobile');
-    assert.ok(
-      mobileToggleBox.x >= 0 && mobileToggleBox.x + mobileToggleBox.width <= MOBILE_VIEWPORT.width + 0.5,
-      `Expected Recent/Grouped toggle inside 390px viewport (got right=${mobileToggleBox.x + mobileToggleBox.width})`,
-    );
+    assert.deepEqual(await page.locator('aside header button:visible').evaluateAll(
+      (buttons) => buttons.map((button) => button.getAttribute('aria-label'))
+    ), ['Search sessions', 'Notifications', 'New Session']);
+    await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
 
     // Open NewSessionModal at 390x844: verify ARIA dialog + Launch CTA above viewport fold
     await page.locator('aside button[aria-label="New Session"]').first().click();
@@ -3922,7 +4106,8 @@ async function runSuite12(browser) {
     await newSessionDialog.waitFor({ state: 'hidden' });
 
     // Open SessionActionSheet rename, clear input to "   ", click Save -> verify empty-name error
-    await page.locator('aside button[aria-label="Actions for Interactive Sandbox"]').click();
+    const session = page.locator('aside [role="button"]', { hasText: 'Interactive Sandbox' }).first();
+    await session.press('Shift+F10');
     const actionDialog = page.locator('[role="dialog"][aria-modal="true"][aria-label="Session actions"]');
     await actionDialog.waitFor({ state: 'visible' });
     await actionDialog.locator('button', { hasText: 'Rename Session' }).click();
@@ -3994,15 +4179,15 @@ async function runSuite12(browser) {
       { label: 'Clicking Pi /model option #2 sends Down key' },
     );
 
-    // 2c. OpenCode single-line "Help   esc/enter" -> Interactive badge and Esc button appear
+    // 2c. OpenCode single-line "Help   esc/enter" -> help and Esc button appear
     const openCodeHelp = 'Help   esc/enter';
     mainClient.paneContent['p-menu'] = { ansi: openCodeHelp, clean: openCodeHelp };
     await waitFor(
       async () => {
         const text = await panel.innerText();
-        return text.includes('Help') && text.includes('Interactive');
+        return text.includes('Help') && text.includes('Esc');
       },
-      { label: 'OpenCode single-line Help renders with Interactive badge' },
+      { label: 'OpenCode single-line Help renders with Esc' },
     );
     await panel.getByRole('button', { name: 'Esc', exact: true }).waitFor({ state: 'visible' });
 
@@ -4035,6 +4220,7 @@ async function runSuite12(browser) {
       },
       { label: 'Claude AskUserQuestion shows Choose an option and all 4 options without stale scrollback' },
     );
+    assert.equal(await page.getByRole('button', { name: 'Approve', exact: true }).count(), 0);
     const askHeader = panel.locator('[data-testid="interactive-panel-list"] div.font-semibold', {
       hasText: 'Which fixes should we apply?',
     });
@@ -4382,8 +4568,8 @@ async function runSuite12(browser) {
     });
     await page.waitForTimeout(80);
 
-    const slashBtn = page.locator('button[aria-label="Slash commands and skills"]');
-    await slashBtn.click();
+    assert.equal(await page.getByRole('button', { name: 'Slash commands and skills' }).count(), 0);
+    await textarea.fill('/');
     const listbox = page.locator('[role="listbox"]');
     await listbox.waitFor({ state: 'visible' });
     await page.evaluate(() => {
@@ -4400,13 +4586,13 @@ async function runSuite12(browser) {
       `Expected listbox top (${listboxBox.y}) below header bottom (${headerBox.y + headerBox.height})`,
     );
 
-    // 3b. Click Close command suggestions (×) after opening `/` on empty composer -> textarea value is ""
+    // Closing suggestions must preserve the manually typed slash.
     await page.locator('button[aria-label="Close command suggestions"]').click();
     await listbox.waitFor({ state: 'hidden' });
     assert.equal(
       await textarea.inputValue(),
-      '',
-      'Closing `/` picker opened from empty composer must leave textarea empty (no stray "/")',
+      '/',
+      'Dismissing suggestions must not edit the draft',
     );
 
     // Restore viewport height
@@ -4569,7 +4755,7 @@ const SUITES = [
     run: runSuite8,
   },
   {
-    name: 'iOS Standalone PWA 58px Safe-Top Clearance & Frosted Header Modes (390x844)',
+    name: 'iOS standalone safe area and header placement (390x844)',
     run: runSuite9,
   },
   {

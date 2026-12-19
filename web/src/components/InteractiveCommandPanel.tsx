@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CornerDownLeft, Loader2, Terminal, X } from 'lucide-react';
+import { useDesktopControls } from '../hooks/useDesktopControls';
 import { isRiskyOptionLabel, menuDigestLine } from '../utils/menuSafety';
 
 export interface ActiveSlashCommand {
@@ -936,7 +937,7 @@ function keysForOption(panel: InteractivePanelData, label: string, hintIndex: nu
 
 const MENU_CHANGED_NOTICE = 'The menu changed on the computer, so nothing was sent. Check it and tap again.';
 const UNREACHABLE_NOTICE = "Couldn't check the menu on the computer, so nothing was sent. Try again.";
-const NO_CURSOR_NOTICE = "Can't tell which option is highlighted on the computer, so nothing was sent. Choose it in Term.";
+const NO_CURSOR_NOTICE = "Can't tell which option is highlighted on the computer, so nothing was sent. Choose it in the original terminal.";
 
 export function InteractiveCommandCard({
   panel,
@@ -952,6 +953,7 @@ export function InteractiveCommandCard({
   /** Reads the pane again and returns the menu it shows now (null when it shows none). */
   revalidate?: () => Promise<InteractivePanelData | null>;
 }) {
+  const desktopControls = useDesktopControls();
   const [sending, setSending] = useState(false);
   const [armed, setArmed] = useState<{ label: string; at: number } | null>(null);
   const armedLabel = armed?.label ?? null;
@@ -989,6 +991,8 @@ export function InteractiveCommandCard({
       if (dismissAfter) {
         onDismiss();
       }
+    } catch {
+      setNotice('Input not confirmed. Check the current selection before retrying.');
     } finally {
       window.setTimeout(() => setSending(false), 140);
     }
@@ -1028,6 +1032,8 @@ export function InteractiveCommandCard({
       }
       setNotice(null);
       if (keys.length > 0) await onSendKeys(keys);
+    } catch {
+      setNotice('Input not confirmed. Check the current selection before retrying.');
     } finally {
       window.setTimeout(() => setSending(false), 140);
     }
@@ -1109,40 +1115,30 @@ export function InteractiveCommandCard({
   return (
     <div
       data-testid="interactive-command-panel"
-      className="rounded-2xl border border-emerald-500/30 bg-[#101218] shadow-lg shadow-black/40"
+      className="rounded-xl border border-line bg-white"
     >
-      <div className="flex items-center justify-between gap-2 rounded-t-2xl border-b border-white/[0.08] bg-emerald-500/[0.07] px-3.5 py-2">
+      <div className="flex items-center justify-between gap-2 rounded-t-2xl border-b border-line bg-emerald-500/[0.07] px-3.5 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <Terminal className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-          <span className="truncate font-mono text-[12px] font-semibold text-emerald-200">
+          <Terminal className="h-3.5 w-3.5 shrink-0 text-emerald-800" />
+          <span className="truncate font-mono text-[12px] font-semibold text-emerald-800">
             {panel.title}
           </span>
-          {panel.isInteractive ? (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-              Interactive
-            </span>
-          ) : (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-zinc-300">
-              Output
-            </span>
-          )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {onSwitchToTerm && (
             <button
               type="button"
               onClick={onSwitchToTerm}
-              className="rounded-lg border border-white/10 bg-white/[0.05] px-2 py-1 text-[10.5px] font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
+              className="rounded-lg border border-line bg-subtle px-2 py-1 text-[10.5px] font-medium text-body transition-colors hover:bg-zinc-100 hover:text-ink"
             >
-              Term
+              Terminal
             </button>
           )}
           <button
             type="button"
             onClick={handleCloseButton}
             aria-label="Dismiss command output"
-            className="flex h-6 w-6 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-white/10 hover:text-zinc-100"
+            className="flex h-6 w-6 items-center justify-center rounded-lg text-muted transition-colors hover:bg-zinc-100 hover:text-ink"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -1150,8 +1146,8 @@ export function InteractiveCommandCard({
       </div>
 
       {panel.waiting ? (
-        <div className="flex items-center gap-2 px-3.5 py-3 text-xs text-zinc-400">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+        <div className="flex items-center gap-2 px-3.5 py-3 text-xs text-muted">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-800" />
           <span>Waiting for {panel.title} output…</span>
         </div>
       ) : (
@@ -1161,7 +1157,7 @@ export function InteractiveCommandCard({
               return (
                 <div
                   key={i}
-                  className="px-1 pt-0.5 pb-0.5 text-[13.5px] font-semibold text-zinc-100"
+                  className="px-1 pt-0.5 pb-0.5 text-[13.5px] font-semibold text-ink"
                 >
                   {item.text}
                 </div>
@@ -1169,7 +1165,7 @@ export function InteractiveCommandCard({
             }
             if (item.kind === 'subtitle') {
               return (
-                <p key={i} className="px-1 pb-1 text-[11.5px] leading-snug text-zinc-400">
+                <p key={i} className="px-1 pb-1 text-[11.5px] leading-snug text-muted">
                   {item.text}
                 </p>
               );
@@ -1183,7 +1179,7 @@ export function InteractiveCommandCard({
                   data-testid={isUp ? 'interactive-scroll-up' : 'interactive-scroll-down'}
                   disabled={sending || !onSendKeys}
                   onClick={() => handleScrollPage(item.direction, item.extraCount)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] py-1.5 text-[11.5px] font-medium text-emerald-200 transition-colors hover:border-emerald-400/40 hover:bg-emerald-500/[0.13] active:scale-[0.99] disabled:opacity-50"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] py-1.5 text-[11.5px] font-medium text-emerald-800 transition-colors hover:border-emerald-400/40 hover:bg-emerald-500/[0.13] active:scale-[0.99] disabled:opacity-50"
                 >
                   {isUp ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />}
                   <span>
@@ -1196,9 +1192,9 @@ export function InteractiveCommandCard({
               return (
                 <div
                   key={i}
-                  className="mt-1 flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-1.5"
+                  className="mt-1 flex items-center justify-between gap-2 rounded-xl border border-line bg-subtle px-3 py-1.5"
                 >
-                  <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-zinc-300">
+                  <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-body">
                     {item.text.replace(/\s*←\s*[\/·]?\s*→.*$/i, '').trim()}
                   </span>
                   {onSendKeys && (
@@ -1208,7 +1204,7 @@ export function InteractiveCommandCard({
                         disabled={sending}
                         onClick={() => void sendKeySequence(['Left'])}
                         aria-label="Decrease effort"
-                        className="flex h-7 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#171820] font-mono text-xs text-zinc-200 hover:border-white/25 hover:bg-[#1f202a] active:scale-95 disabled:opacity-50"
+                        className="flex h-7 w-8 items-center justify-center rounded-lg border border-line bg-white font-mono text-xs text-ink hover:border-zinc-300 hover:bg-subtle active:scale-95 disabled:opacity-50"
                       >
                         ←
                       </button>
@@ -1217,7 +1213,7 @@ export function InteractiveCommandCard({
                         disabled={sending}
                         onClick={() => void sendKeySequence(['Right'])}
                         aria-label="Increase effort"
-                        className="flex h-7 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#171820] font-mono text-xs text-zinc-200 hover:border-white/25 hover:bg-[#1f202a] active:scale-95 disabled:opacity-50"
+                        className="flex h-7 w-8 items-center justify-center rounded-lg border border-line bg-white font-mono text-xs text-ink hover:border-zinc-300 hover:bg-subtle active:scale-95 disabled:opacity-50"
                       >
                         →
                       </button>
@@ -1230,7 +1226,7 @@ export function InteractiveCommandCard({
               return (
                 <div
                   key={i}
-                  className="mb-1 flex items-center gap-1 rounded-xl border border-white/[0.07] bg-white/[0.03] px-2 py-1.5"
+                  className="mb-1 flex items-center gap-1 rounded-xl border border-line bg-subtle px-2 py-1.5"
                 >
                   {item.hasArrows && onSendKeys && (
                     <button
@@ -1238,7 +1234,7 @@ export function InteractiveCommandCard({
                       disabled={sending}
                       onClick={() => void sendKeySequence(['Left'])}
                       aria-label="Previous question tab"
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#171820] font-mono text-[11px] text-zinc-300 hover:border-white/25 hover:text-white active:scale-95 disabled:opacity-50"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-line bg-white font-mono text-[11px] text-body hover:border-zinc-300 hover:text-ink active:scale-95 disabled:opacity-50"
                     >
                       ←
                     </button>
@@ -1247,7 +1243,7 @@ export function InteractiveCommandCard({
                     {item.tabs.map((tabLabel, idx) => (
                       <span
                         key={idx}
-                        className="shrink-0 rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-zinc-300"
+                        className="shrink-0 rounded-md border border-line bg-subtle px-2 py-0.5 text-[11px] font-medium text-body"
                       >
                         {tabLabel}
                       </span>
@@ -1259,7 +1255,7 @@ export function InteractiveCommandCard({
                       disabled={sending}
                       onClick={() => void sendKeySequence(['Right'])}
                       aria-label="Next question tab"
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#171820] font-mono text-[11px] text-zinc-300 hover:border-white/25 hover:text-white active:scale-95 disabled:opacity-50"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-line bg-white font-mono text-[11px] text-body hover:border-zinc-300 hover:text-ink active:scale-95 disabled:opacity-50"
                     >
                       →
                     </button>
@@ -1280,17 +1276,17 @@ export function InteractiveCommandCard({
                   onClick={() => handleOptionTap(item)}
                   className={`flex w-full min-w-0 items-start gap-2.5 overflow-hidden rounded-xl border px-3 py-2 text-left transition-all active:scale-[0.99] disabled:opacity-60 ${
                     isArmed
-                      ? 'border-amber-400/60 bg-amber-500/[0.14] text-amber-50 shadow-sm'
+                      ? 'border-amber-400/60 bg-amber-500/[0.14] text-amber-800 shadow-sm'
                       : item.isSelected
-                        ? 'border-emerald-400/45 bg-emerald-500/[0.14] text-emerald-50 shadow-sm'
-                        : 'border-white/[0.06] bg-white/[0.02] text-zinc-200 hover:border-white/15 hover:bg-white/[0.06]'
+                        ? 'border-emerald-400/45 bg-emerald-500/[0.14] text-emerald-800 shadow-sm'
+                        : 'border-line bg-subtle text-ink hover:border-zinc-300 hover:bg-zinc-100'
                   }`}
                 >
                   <span
                     className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
                       item.isSelected
-                        ? 'bg-emerald-400 text-zinc-950'
-                        : 'border border-white/15 text-zinc-500'
+                        ? 'bg-accent text-white'
+                        : 'border border-line text-muted'
                     }`}
                   >
                     {item.isSelected ? '›' : ''}
@@ -1303,13 +1299,13 @@ export function InteractiveCommandCard({
                       {(item.isCurrent || item.isSelected) && (
                         <div className="flex shrink-0 items-center gap-1 pt-0.5">
                           {item.isCurrent && (
-                            <span className="rounded-md border border-emerald-400/30 bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-300">
+                            <span className="rounded-md border border-emerald-400/30 bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-800">
                               current
                             </span>
                           )}
                           {item.isSelected && (
-                            <span className="rounded-md bg-emerald-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-                              {item.isCheckbox && panel.supportsSpaceToggle ? 'Space' : '⏎'}
+                            <span className="rounded-md bg-emerald-400/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
+                              {item.isCheckbox && panel.supportsSpaceToggle ? 'Space' : desktopControls ? '⏎' : 'Tap to select'}
                             </span>
                           )}
                         </div>
@@ -1318,14 +1314,14 @@ export function InteractiveCommandCard({
                     {item.description && (
                       <p
                         className={`mt-0.5 text-[11.5px] leading-snug break-words [overflow-wrap:anywhere] ${
-                          item.isSelected ? 'text-emerald-100/80' : 'text-zinc-400'
+                          item.isSelected ? 'text-emerald-800' : 'text-muted'
                         }`}
                       >
                         {item.description}
                       </p>
                     )}
                     {isArmed && (
-                      <p className="mt-1 text-[11px] font-semibold text-amber-300">
+                      <p className="mt-1 text-[11px] font-semibold text-amber-800">
                         Tap again to confirm
                       </p>
                     )}
@@ -1337,7 +1333,7 @@ export function InteractiveCommandCard({
               return (
                 <div
                   key={i}
-                  className="px-1 pt-1 text-[11px] leading-snug text-zinc-500 break-words [overflow-wrap:anywhere]"
+                  className="px-1 pt-1 text-[11px] leading-snug text-muted break-words [overflow-wrap:anywhere]"
                 >
                   {item.text}
                 </div>
@@ -1346,7 +1342,7 @@ export function InteractiveCommandCard({
             return (
               <div
                 key={i}
-                className="rounded-lg bg-white/[0.02] px-2 py-1 font-mono text-[12px] leading-relaxed text-zinc-200 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                className="rounded-lg bg-subtle px-2 py-1 font-mono text-[12px] leading-relaxed text-ink whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
               >
                 {item.text}
               </div>
@@ -1356,7 +1352,7 @@ export function InteractiveCommandCard({
             <p
               data-testid="interactive-menu-notice"
               role="status"
-              className="px-1 pt-1 text-[11.5px] leading-snug font-medium text-amber-300"
+              className="px-1 pt-1 text-[11.5px] leading-snug font-medium text-amber-800"
             >
               {notice}
             </p>
@@ -1364,14 +1360,14 @@ export function InteractiveCommandCard({
         </div>
       )}
 
-      {onSendKeys && panel.isInteractive && (
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-1 rounded-b-2xl border-t border-white/[0.08] bg-[#0e1016]/95 px-2 py-1.5 backdrop-blur-md">
+      {onSendKeys && panel.isInteractive && (desktopControls || !panel.optionCount || panel.supportsSpaceToggle || panel.supportsSessionOnlyKey) && (
+        <div className="flex flex-wrap items-center gap-1 rounded-b-2xl border-t border-line bg-subtle/95 px-2 py-1.5 backdrop-blur-md">
           <button
             type="button"
             disabled={sending}
             onClick={() => void sendKeySequence(['Up'])}
             aria-label="Move selection up"
-            className="inline-flex h-8 min-w-[34px] shrink-0 items-center justify-center rounded-xl border border-white/12 bg-[#171820] px-2 text-zinc-100 transition-all hover:border-white/25 hover:bg-[#1f202a] active:scale-95 disabled:opacity-50"
+            className="inline-flex h-8 min-w-[34px] shrink-0 items-center justify-center rounded-xl border border-line bg-white px-2 text-ink transition-all hover:border-zinc-300 hover:bg-subtle active:scale-95 disabled:opacity-50"
           >
             <ArrowUp className="h-3.5 w-3.5" />
           </button>
@@ -1380,30 +1376,32 @@ export function InteractiveCommandCard({
             disabled={sending}
             onClick={() => void sendKeySequence(['Down'])}
             aria-label="Move selection down"
-            className="inline-flex h-8 min-w-[34px] shrink-0 items-center justify-center rounded-xl border border-white/12 bg-[#171820] px-2 text-zinc-100 transition-all hover:border-white/25 hover:bg-[#1f202a] active:scale-95 disabled:opacity-50"
+            className="inline-flex h-8 min-w-[34px] shrink-0 items-center justify-center rounded-xl border border-line bg-white px-2 text-ink transition-all hover:border-zinc-300 hover:bg-subtle active:scale-95 disabled:opacity-50"
           >
             <ArrowDown className="h-3.5 w-3.5" />
           </button>
-          <button
-            type="button"
-            disabled={sending}
-            onClick={handleSelectButton}
-            className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-zinc-950 transition-all active:scale-95 disabled:opacity-50 ${
-              selectedOption && armedLabel === selectedOption.label
-                ? 'bg-amber-400 hover:bg-amber-300'
-                : 'bg-emerald-500 hover:bg-emerald-400'
-            }`}
-          >
-            <CornerDownLeft className="h-3.5 w-3.5 stroke-[2.5]" />
-            <span>{selectedOption && armedLabel === selectedOption.label ? 'Confirm' : 'Select'}</span>
-          </button>
+          {(desktopControls || !panel.optionCount || panel.supportsSpaceToggle) && (
+            <button
+              type="button"
+              disabled={sending}
+              onClick={handleSelectButton}
+              className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-white transition-all active:scale-95 disabled:opacity-50 ${
+                selectedOption && armedLabel === selectedOption.label
+                  ? 'bg-amber-800 hover:bg-amber-900'
+                  : 'bg-accent hover:bg-emerald-900'
+              }`}
+            >
+              <CornerDownLeft className="h-3.5 w-3.5 stroke-[2.5]" />
+              <span>{selectedOption && armedLabel === selectedOption.label ? 'Confirm' : 'Select'}</span>
+            </button>
+          )}
           {panel.supportsSpaceToggle && (
             <button
               type="button"
               disabled={sending}
               onClick={() => void sendKeySequence(['Space'])}
               title="Toggle checkbox (Space)"
-              className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/12 px-2 font-mono text-[11.5px] font-medium text-emerald-200 transition-all hover:bg-emerald-500/20 active:scale-95 disabled:opacity-50"
+              className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/12 px-2 font-mono text-[11.5px] font-medium text-emerald-800 transition-all hover:bg-emerald-500/20 active:scale-95 disabled:opacity-50"
             >
               Space
             </button>
@@ -1414,7 +1412,7 @@ export function InteractiveCommandCard({
               disabled={sending}
               onClick={() => void sendKeySequence(['s'])}
               title="Apply to this session only (s)"
-              className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/12 px-2 text-[11.5px] font-medium text-emerald-200 transition-all hover:bg-emerald-500/20 active:scale-95 disabled:opacity-50"
+              className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/12 px-2 text-[11.5px] font-medium text-emerald-800 transition-all hover:bg-emerald-500/20 active:scale-95 disabled:opacity-50"
             >
               This session
             </button>
@@ -1423,7 +1421,7 @@ export function InteractiveCommandCard({
             type="button"
             disabled={sending}
             onClick={() => void sendKeySequence(['Tab'])}
-            className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-[#171820] px-2 font-mono text-[11.5px] font-medium text-zinc-200 transition-all hover:border-white/25 hover:bg-[#1f202a] active:scale-95 disabled:opacity-50"
+            className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-2 font-mono text-[11.5px] font-medium text-ink transition-all hover:border-zinc-300 hover:bg-subtle active:scale-95 disabled:opacity-50"
           >
             Tab
           </button>
@@ -1431,7 +1429,7 @@ export function InteractiveCommandCard({
             type="button"
             disabled={sending}
             onClick={() => void sendKeySequence(['Escape'], true)}
-            className="ml-auto inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/12 px-2 font-mono text-[11.5px] font-medium text-rose-200 transition-all hover:bg-rose-500/20 active:scale-95 disabled:opacity-50"
+            className="ml-auto inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/12 px-2 font-mono text-[11.5px] font-medium text-rose-800 transition-all hover:bg-rose-500/20 active:scale-95 disabled:opacity-50"
           >
             Esc
           </button>

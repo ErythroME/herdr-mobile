@@ -1,17 +1,18 @@
 {
   "name": "herdr-mobile",
-  "version": "0.4.10",
+  "version": "0.4.10-mobile.1",
+  "private": true,
   "type": "module",
   "license": "MIT",
   "author": "ASLONGAS",
-  "description": "Modern mobile-first web terminal & PWA for Herdr with live agent controls, raw ttyd mode, and devtunnel remote access",
+  "description": "A compact light-theme mobile client for Herdr TUI, based on ASLONGAS/herdr-mobile",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ASLONGAS/herdr-mobile.git"
+    "url": "git+https://github.com/ErythroME/herdr-mobile.git"
   },
-  "homepage": "https://aslongas.github.io/herdr-mobile/",
+  "homepage": "https://github.com/ErythroME/herdr-mobile",
   "bugs": {
-    "url": "https://github.com/ASLONGAS/herdr-mobile/issues"
+    "url": "https://github.com/ErythroME/herdr-mobile/issues"
   },
   "keywords": [
     "herdr",
@@ -38,9 +39,6 @@
     "README.md",
     "LICENSE"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
   "workspaces": [
     "server",
     "web"

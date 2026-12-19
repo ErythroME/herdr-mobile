@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Folder, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import type { HerdrSnapshot, TabInfo } from '../types';
 import {
   basenamePath,
@@ -126,7 +126,7 @@ export function QuickSwitcherModal({
 
   return (
     <div
-      className="modal-viewport z-50 flex items-start justify-center bg-black/70 px-3 pt-[6vh] pb-3 backdrop-blur-sm sm:px-4 sm:pt-[12vh] sm:pb-6"
+      className="modal-viewport z-50 flex items-start justify-center bg-ink/25 px-3 pt-[6vh] pb-3 backdrop-blur-sm sm:px-4 sm:pt-[12vh] sm:pb-6"
       onClick={onClose}
     >
       <div
@@ -135,12 +135,12 @@ export function QuickSwitcherModal({
         aria-label="Quick switcher"
         // tabIndex -1 keeps focus inside the dialog when its non-focusable area is clicked.
         tabIndex={-1}
-        className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#111114] shadow-2xl focus:outline-none"
+        className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-lg focus:outline-none"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleDialogKeyDown}
       >
-        <div className="flex shrink-0 items-center gap-2.5 border-b border-white/[0.08] px-4 py-3">
-          <Search className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
+        <div className="flex shrink-0 items-center gap-2.5 border-b border-line px-4 py-3">
+          <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
@@ -159,14 +159,14 @@ export function QuickSwitcherModal({
             }}
             onKeyDown={handleInputKeyDown}
             placeholder="Jump to session, agent, or folder..."
-            className="min-w-0 flex-1 bg-transparent text-base text-zinc-100 placeholder:text-zinc-500 focus:outline-none sm:text-sm"
+            className="min-w-0 flex-1 bg-transparent text-base text-ink placeholder:text-muted focus:outline-none sm:text-sm"
           />
           <button
             ref={closeRef}
             type="button"
             onClick={onClose}
             aria-label="Close quick switcher"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-zinc-100 hover:text-ink"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -179,7 +179,7 @@ export function QuickSwitcherModal({
           className="max-h-80 min-h-0 flex-1 overflow-y-auto p-2"
         >
           {items.length === 0 ? (
-            <div className="py-8 text-center text-xs text-zinc-500" role="presentation">
+            <div className="py-8 text-center text-xs text-muted" role="presentation">
               No sessions found
             </div>
           ) : (
@@ -208,35 +208,30 @@ export function QuickSwitcherModal({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => selectAt(idx)}
                   className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
-                    highlighted ? 'bg-white/[0.08]' : 'hover:bg-white/[0.04]'
+                    highlighted ? 'bg-subtle' : 'hover:bg-zinc-100'
                   }`}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${agent.badgeClass}`}
-                      >
-                        {agent.label}
-                      </span>
-                      <span className="truncate text-sm font-medium text-zinc-100">
+                      <span className="truncate text-sm font-medium text-ink">
                         {getPaneTitle(pane, tab)}
                       </span>
                       {pane.pane_id === selectedPaneId && (
-                        <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                        <span className="shrink-0 rounded bg-subtle px-1.5 py-0.5 text-[10px] text-muted">
                           current
                         </span>
                       )}
                     </div>
-                    {folder && (
-                      <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] text-zinc-500">
-                        <Folder className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{folder}</span>
-                      </div>
-                    )}
+                    <div className="mt-1 flex items-center gap-2 text-xs text-muted">
+                      <span>{agent.label}</span>
+                      {folder && folder !== getPaneTitle(pane, tab) && <span className="truncate">{folder}</span>}
+                    </div>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${status.pillClass}`}>
-                    {status.shortLabel}
-                  </span>
+                  {status.status !== 'idle' && status.status !== 'unknown' && (
+                    <span className={status.status === 'blocked' ? 'text-xs text-amber-800' : 'text-xs text-muted'}>
+                      {status.label}
+                    </span>
+                  )}
                 </div>
               );
             })
@@ -244,7 +239,7 @@ export function QuickSwitcherModal({
         </div>
 
         <div
-          className="hidden shrink-0 items-center justify-between border-t border-white/[0.06] bg-[#0d0d10] px-4 py-2 text-[11px] text-zinc-500 sm:flex"
+          className="hidden shrink-0 items-center justify-between border-t border-line bg-subtle px-4 py-2 text-[11px] text-muted sm:flex"
           aria-hidden="true"
         >
           <span>↑↓ Navigate · ↵ Select</span>

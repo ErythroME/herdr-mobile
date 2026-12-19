@@ -17,11 +17,10 @@ import {
   Keyboard,
   Loader2,
   Plus,
-  Slash,
   Sparkles,
   X,
-  Zap,
 } from 'lucide-react';
+import { useDesktopControls } from '../hooks/useDesktopControls';
 import { api } from '../api';
 import type { ChatSettings, CommandHintItem, PaneInfo, TabInfo, ViewMode } from '../types';
 import { getAgentMeta, KEY_TO_ANSI, type AgentBrand } from '../utils/format';
@@ -70,6 +69,7 @@ interface Draft {
   attachments: UploadedAttachment[];
   uploadingCount: number;
   uploadError: string | null;
+  sendError?: string;
   sending: boolean;
 }
 
@@ -86,6 +86,30 @@ const EMPTY_DRAFT: Draft = {
 /** Raw TUI drafts use `paneId === null` (one per machine). */
 function draftKeyOf(machine: string, paneId: string | null, terminalId?: string | null): string {
   return JSON.stringify([machine, paneId, paneId === null ? null : (terminalId ?? null)]);
+}
+
+const DRAFT_PREFIX = 'herdr-draft-v1:';
+
+function readDrafts() {
+  const drafts = new Map<string, Draft>();
+  try {
+    for (const item of Object.keys(localStorage)) {
+      if (!item.startsWith(DRAFT_PREFIX)) continue;
+      const key = item.slice(DRAFT_PREFIX.length);
+      try {
+        const scope = JSON.parse(key);
+        if (!Array.isArray(scope) || !scope[1]) continue;
+        const { text, attachments } = JSON.parse(localStorage.getItem(item) ?? 'null');
+        if (typeof text !== 'string' || !Array.isArray(attachments)) continue;
+        drafts.set(key, {
+          ...EMPTY_DRAFT,
+          text,
+          attachments: attachments.map((file: UploadedAttachment) => ({ ...file, previewUrl: file.url })),
+        });
+      } catch { /* Skip an invalid record without losing the rest. */ }
+    }
+  } catch { /* Storage can be disabled in a private window. */ }
+  return drafts;
 }
 
 function isEmptyDraft(d: Draft): boolean {
@@ -172,17 +196,6 @@ function filterAndRankCommands(
   return scored.slice(0, 30).map((s) => s.item);
 }
 
-const APPROVAL_KEYS: { label: string; key: string; primary?: boolean; danger?: boolean }[] = [
-  { label: 'Approve', key: 'Enter', primary: true },
-  { label: 'y', key: 'y' },
-  { label: 'n', key: 'n' },
-  { label: '1', key: '1' },
-  { label: '2', key: '2' },
-  { label: '3', key: '3' },
-  { label: 'Esc', key: 'Escape' },
-  { label: 'Ctrl+C', key: 'Ctrl+C', danger: true },
-];
-
 const QUICK_KEYS: { label: string; key: string; tuiOnly?: boolean }[] = [
   { label: 'Esc', key: 'Escape' },
   { label: 'Tab', key: 'Tab' },
@@ -209,13 +222,31 @@ const LIVE_KEY_TO_ANSI: Record<'Backspace' | 'Enter' | 'Tab' | 'Escape', string>
 };
 
 /**
- * Keeps in-memory drafts per machine+pane (raw TUI: per machine) and renders a
+ * Keeps drafts per machine+pane (raw TUI: per machine) and renders a
  * body keyed by that scope, so transient UI state resets when the pane changes.
  */
 export const MobileComposer = forwardRef<MobileComposerHandle, MobileComposerProps>(
   function MobileComposer(props, ref) {
     const { pane, panes, machineId, viewMode } = props;
-    const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(() => new Map());
+    const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(readDrafts);
+    const previousDrafts = useRef(drafts);
+    useLayoutEffect(() => {
+      const previous = previousDrafts.current;
+      previousDrafts.current = drafts;
+      // Persist only changed drafts, never live terminal keystrokes or base64 images.
+      for (const key of new Set([...previous.keys(), ...drafts.keys()])) {
+        const draft = drafts.get(key);
+        if (previous.get(key) === draft || JSON.parse(key)[1] === null) continue;
+        try {
+          if (!draft?.text && !draft?.attachments.length) {
+            localStorage.removeItem(DRAFT_PREFIX + key);
+          } else {
+            const attachments = draft.attachments.map(({ id, name, path, url, size }) => ({ id, name, path, url, size }));
+            localStorage.setItem(DRAFT_PREFIX + key, JSON.stringify({ text: draft.text, attachments }));
+          }
+        } catch { /* In-memory drafts still work when storage is unavailable. */ }
+      }
+    }, [drafts]);
     const machine = machineId ?? 'local';
     const paneId = viewMode === 'tui' ? null : (pane?.pane_id ?? null);
     const draftKey = draftKeyOf(machine, paneId, pane?.terminal_id);
@@ -311,7 +342,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     ref
   ) {
     const setText = useCallback(
-      (value: string) => updateDraft((d) => (d.text === value ? d : { ...d, text: value })),
+      (value: string) => updateDraft((d) => (d.text === value ? d : { ...d, text: value, sendError: undefined })),
       [updateDraft]
     );
     // In raw TUI scope the draft text is the TUI command line.
@@ -327,7 +358,6 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     const [liveMode, setLiveMode] = useState(false);
     const [liveValue, setLiveValue] = useState('');
     const [showQuickKeys, setShowQuickKeys] = useState(viewMode === 'tui');
-    const [manualActionsOpen, setManualActionsOpen] = useState(false);
     const [sentFeedback, setSentFeedback] = useState<string | null>(null);
     const mountedRef = useRef(false);
     const activeOptionRef = useRef<HTMLDivElement | null>(null);
@@ -340,10 +370,9 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     const liveComposingRef = useRef(false);
     const lastCompositionEndRef = useRef<{ text: string; ts: number } | null>(null);
     const lastBackspaceTsRef = useRef(0);
-    const insertedBySlashBtnRef = useRef(false);
-    const insertedLeadingSpaceRef = useRef(false);
 
     const isUploading = uploadingCount > 0;
+    const desktopControls = useDesktopControls();
     const isBlocked = pane?.agent_status === 'blocked';
     const agentMeta = pane ? getAgentMeta(pane, tab) : null;
     const effectiveBrand =
@@ -363,7 +392,6 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     const isTerminalContext = isShellPane || viewMode === 'terminal';
     const canUseLiveMode = viewMode === 'tui' || Boolean(pane && isTerminalContext && onSendText);
     const isLiveActive = canUseLiveMode && liveMode;
-    const showApprovalBar = viewMode !== 'tui' && (isBlocked || manualActionsOpen);
 
     // Load agent slash commands & local skills ($ and /) for autocomplete hints
     useEffect(() => {
@@ -642,7 +670,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
         const sentText = text;
         const sentError = uploadError;
         const sentIds = new Set(sentAttachments.map((a) => a.id));
-        updateDraft((d) => ({ ...d, sending: true }));
+        updateDraft((d) => ({ ...d, sending: true, sendError: undefined }));
         try {
           await onSendPrompt(prompt);
           updateDraft(
@@ -657,8 +685,11 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
           );
           flashFeedback(label);
         } catch {
-          updateDraft((d) => ({ ...d, sending: false }), true);
-          flashFeedback('Send failed');
+          updateDraft((d) => ({
+            ...d,
+            sending: false,
+            sendError: 'Delivery not confirmed. Check the conversation before retrying.',
+          }), true);
         }
       },
       [text, uploadError, updateDraft, onSendPrompt, flashFeedback]
@@ -722,8 +753,6 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     const applyHintSelection = useCallback(
       (item: CommandHintItem, runImmediately = false) => {
         if (!activeToken) return;
-        insertedBySlashBtnRef.current = false;
-        insertedLeadingSpaceRef.current = false;
         const needsTrailingSpace =
           !runImmediately && (item.trigger === '$' || Boolean(item.argsHint) || item.source !== 'builtin');
         const inserted = `${item.command}${needsTrailingSpace ? ' ' : ''}`;
@@ -756,65 +785,16 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
 
     const switchHintTrigger = useCallback(
       (nextTrigger: '/' | '$') => {
-        if (activeToken) {
-          const nextText =
-            text.slice(0, activeToken.start) +
-            nextTrigger +
-            activeToken.query +
-            text.slice(activeToken.end);
-          const nextCaret = activeToken.start + 1 + activeToken.query.length;
-          setText(nextText);
-          setCursorPos(nextCaret);
-          setHintDismissed(false);
-          placeCaret(nextText, nextCaret, true);
-          return;
-        }
-        const prefix = text.length > 0 && !/\s$/.test(text) ? `${text} ` : text;
-        const nextText = `${prefix}${nextTrigger}`;
+        if (!activeToken) return;
+        const nextText = text.slice(0, activeToken.start) + nextTrigger + activeToken.query + text.slice(activeToken.end);
+        const nextCaret = activeToken.start + 1 + activeToken.query.length;
         setText(nextText);
-        setCursorPos(nextText.length);
+        setCursorPos(nextCaret);
         setHintDismissed(false);
-        placeCaret(nextText, nextText.length, true);
+        placeCaret(nextText, nextCaret, true);
       },
       [activeToken, text, placeCaret]
     );
-
-    const dismissHintMenu = useCallback(() => {
-      if (
-        insertedBySlashBtnRef.current &&
-        activeToken?.trigger === '/' &&
-        activeToken.query === ''
-      ) {
-        const removeStart =
-          insertedLeadingSpaceRef.current &&
-          activeToken.start > 0 &&
-          text[activeToken.start - 1] === ' '
-            ? activeToken.start - 1
-            : activeToken.start;
-        const nextText = text.slice(0, removeStart) + text.slice(activeToken.end);
-        setText(nextText);
-        setCursorPos(removeStart);
-        placeCaret(nextText, removeStart, false);
-      }
-      insertedBySlashBtnRef.current = false;
-      insertedLeadingSpaceRef.current = false;
-      setHintDismissed(true);
-    }, [activeToken, text, placeCaret]);
-
-    const handleToggleCommandPicker = useCallback(() => {
-      if (showHintMenu) {
-        dismissHintMenu();
-        return;
-      }
-      if (activeToken) {
-        setHintDismissed(false);
-        textareaRef.current?.focus();
-        return;
-      }
-      insertedBySlashBtnRef.current = true;
-      insertedLeadingSpaceRef.current = text.length > 0 && !/\s$/.test(text);
-      switchHintTrigger('/');
-    }, [showHintMenu, activeToken, switchHintTrigger, dismissHintMenu, text]);
 
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -969,8 +949,8 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
 
     const feedbackFailed = sentFeedback === 'Not connected' || sentFeedback === 'Send failed';
     const feedbackBadgeClass = feedbackFailed
-      ? 'bg-rose-500/15 text-rose-300'
-      : 'bg-emerald-500/15 text-emerald-300';
+      ? 'bg-rose-500/15 text-rose-800'
+      : 'bg-emerald-500/15 text-emerald-800';
 
     const modeToggleButton = canUseLiveMode ? (
       <button
@@ -980,8 +960,8 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
         title={isLiveActive ? 'Live keys mode (click for Cmd mode)' : 'Cmd mode (click for Live keys)'}
         className={`flex h-7 shrink-0 items-center justify-center rounded-full border px-2 font-mono text-[10.5px] font-semibold transition-colors active:scale-95 ${
           isLiveActive
-            ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-300'
-            : 'border-white/10 bg-white/[0.05] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+            ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-800'
+            : 'border-line bg-subtle text-muted hover:border-zinc-300 hover:text-ink'
         }`}
       >
         {isLiveActive ? 'Live' : 'Cmd'}
@@ -989,49 +969,10 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     ) : null;
 
     return (
-      <div className="shrink-0 border-t border-white/[0.07] bg-[#09090b]/95 px-3 pt-2 pb-[var(--composer-safe-bottom,max(0.6rem,env(safe-area-inset-bottom)))] backdrop-blur-xl">
+      <div className="shrink-0 border-t border-line bg-canvas/95 px-3 pt-2 pb-[var(--composer-safe-bottom,max(0.6rem,env(safe-area-inset-bottom)))] backdrop-blur-xl">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-          {/* Auto-appearing Approval / Blocked Bar */}
-          {showApprovalBar && (
-            <div className="flex flex-col gap-1.5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] px-2.5 py-2">
-              {isBlocked && (
-                <div className="flex items-center justify-between px-0.5 text-[11.5px] font-medium text-amber-300">
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
-                    Waiting for your confirmation
-                  </span>
-                  {sentFeedback && (
-                    <span
-                      className={`inline-flex items-center gap-1 ${
-                        feedbackFailed ? 'text-rose-300' : 'text-emerald-300'
-                      }`}
-                    >
-                      {!feedbackFailed && <Check className="h-3 w-3" />}
-                      {sentFeedback}
-                    </span>
-                  )}
-                </div>
-              )}
-              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-                {APPROVAL_KEYS.map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => void handleKeyTap(item.key, item.label)}
-                    className={`flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition-all active:scale-95 ${
-                      item.primary
-                        ? 'bg-emerald-500 text-zinc-950 shadow-sm shadow-emerald-500/25 hover:bg-emerald-400'
-                        : item.danger
-                          ? 'border border-rose-500/30 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
-                          : 'border border-white/12 bg-[#16161b] text-zinc-100 hover:border-white/25 hover:bg-[#1e1e25]'
-                    }`}
-                  >
-                    {item.primary && <CornerDownLeft className="h-3.5 w-3.5 stroke-[2.5]" />}
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+          {draft.sendError && (
+            <p role="alert" className="px-1 text-xs text-rose-800">{draft.sendError}</p>
           )}
 
           {/* Horizontally Scrollable Quick Keys Bar */}
@@ -1042,7 +983,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                   key={item.key}
                   type="button"
                   onClick={() => void handleKeyTap(item.key, item.label)}
-                  className="flex h-9 min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-white/[0.09] bg-[#141418] px-2.5 font-mono text-xs font-medium whitespace-nowrap text-zinc-200 transition-all hover:border-white/20 hover:bg-[#1c1c22] active:scale-95"
+                  className="flex h-9 min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-line bg-white px-2.5 font-mono text-xs font-medium whitespace-nowrap text-ink transition-all hover:border-zinc-300 hover:bg-subtle active:scale-95"
                 >
                   {item.label}
                 </button>
@@ -1052,7 +993,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
 
           {/* Live Keys Mode (TUI or Shell/Term interactive input with full mobile IME support) */}
           {isLiveActive ? (
-            <div className="flex min-w-0 items-center gap-1.5 rounded-[26px] border border-emerald-500/30 bg-[#141419] py-1.5 pr-1.5 pl-2.5 shadow-sm transition-colors focus-within:border-emerald-400/60">
+            <div className="flex min-w-0 items-center gap-1.5 rounded-[26px] border border-emerald-500/30 bg-white py-1.5 pr-1.5 pl-2.5 shadow-sm transition-colors focus-within:border-emerald-400/60">
               {modeToggleButton}
               <input
                 ref={tuiInputRef}
@@ -1069,7 +1010,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                 autoComplete="off"
                 spellCheck={false}
                 enterKeyHint="send"
-                className="min-h-[36px] min-w-0 flex-1 bg-transparent font-mono text-[16px] text-zinc-100 placeholder:text-zinc-500 focus:outline-none sm:text-[13.5px]"
+                className="min-h-[36px] min-w-0 flex-1 bg-transparent font-mono text-[16px] text-ink placeholder:text-muted focus:outline-none sm:text-[13.5px]"
               />
               {sentFeedback && (
                 <span
@@ -1085,8 +1026,8 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                 title="Terminal keys"
                 className={`flex h-9 w-8 shrink-0 items-center justify-center rounded-full transition-colors active:scale-95 ${
                   showQuickKeys
-                    ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'
+                    ? 'bg-emerald-500/15 text-emerald-800'
+                    : 'text-muted hover:bg-zinc-100 hover:text-ink'
                 }`}
               >
                 <Keyboard className="h-4 w-4" />
@@ -1096,7 +1037,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                 onClick={() => sendLiveKey('Enter')}
                 aria-label="Send Enter"
                 title="Send Enter"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-950 transition-all hover:bg-white active:scale-90"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-all hover:bg-emerald-900 active:scale-90"
               >
                 <CornerDownLeft className="h-4 w-4 stroke-[2.5]" />
               </button>
@@ -1105,13 +1046,13 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
             /* Native Single-Row Prompt Composer (Chat & Term modes) */
             <div className="flex flex-col gap-1.5">
               {uploadError && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-800">
                   <span className="truncate">{uploadError}</span>
                   <button
                     type="button"
                     onClick={() => updateDraft((d) => ({ ...d, uploadError: null }))}
                     aria-label="Dismiss upload error"
-                    className="shrink-0 rounded-md p-0.5 text-rose-300 hover:bg-rose-500/20"
+                    className="shrink-0 rounded-md p-0.5 text-rose-800 hover:bg-rose-500/20"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1123,28 +1064,28 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                   {attachments.map((att) => (
                     <div
                       key={att.id}
-                      className="inline-flex max-w-[220px] shrink-0 items-center gap-2 rounded-xl border border-white/12 bg-[#141418] py-1 pr-1.5 pl-1.5 shadow-sm"
+                      className="inline-flex max-w-[220px] shrink-0 items-center gap-2 rounded-xl border border-line bg-white py-1 pr-1.5 pl-1.5 shadow-sm"
                     >
                       <img
                         src={att.previewUrl}
                         alt={att.name}
-                        className="h-8 w-8 shrink-0 rounded-lg border border-white/10 bg-black object-cover"
+                        className="h-8 w-8 shrink-0 rounded-lg border border-line bg-subtle object-cover"
                       />
-                      <span className="truncate font-mono text-[11px] font-medium text-zinc-200">
+                      <span className="truncate font-mono text-[11px] font-medium text-ink">
                         {att.name}
                       </span>
                       <button
                         type="button"
                         onClick={() => removeAttachment(att.id)}
                         aria-label={`Remove ${att.name}`}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-white/10 hover:text-zinc-100"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-zinc-100 hover:text-ink"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   ))}
                   {isUploading && (
-                    <div className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-medium text-emerald-300">
+                    <div className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-medium text-emerald-800">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       <span>Uploading…</span>
                     </div>
@@ -1157,9 +1098,9 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                 <div
                   role="listbox"
                   aria-label="Command suggestions"
-                  className="overflow-hidden rounded-2xl border border-white/12 bg-[#121218]/98 shadow-2xl shadow-black/70 backdrop-blur-xl"
+                  className="overflow-hidden rounded-2xl border border-line bg-white/98 shadow-lg backdrop-blur-xl"
                 >
-                  <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-1.5">
+                  <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -1167,8 +1108,8 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                         onClick={() => switchHintTrigger('/')}
                         className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                           activeToken.trigger === '/'
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
-                            : 'text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200'
+                            ? 'bg-emerald-500/20 text-emerald-800 border border-emerald-500/35'
+                            : 'text-muted hover:bg-zinc-100 hover:text-ink'
                         }`}
                       >
                         <span className="font-mono">/</span>
@@ -1180,23 +1121,23 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                         onClick={() => switchHintTrigger('$')}
                         className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                           activeToken.trigger === '$'
-                            ? 'bg-violet-500/20 text-violet-300 border border-violet-500/35'
-                            : 'text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200'
+                            ? 'bg-violet-500/20 text-violet-800 border border-violet-500/35'
+                            : 'text-muted hover:bg-zinc-100 hover:text-ink'
                         }`}
                       >
                         <span className="font-mono">$</span>
                         <span>Skills</span>
                       </button>
-                      <span className="text-[10.5px] text-zinc-500">
+                      <span className="text-[10.5px] text-muted">
                         {matchingHints.length}
                       </span>
                     </div>
                     <button
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
-                      onClick={dismissHintMenu}
+                      onClick={() => setHintDismissed(true)}
                       aria-label="Close command suggestions"
-                      className="flex h-6 w-6 items-center justify-center rounded-lg text-zinc-500 hover:bg-white/[0.07] hover:text-zinc-200"
+                      className="flex h-6 w-6 items-center justify-center rounded-lg text-muted hover:bg-zinc-100 hover:text-ink"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -1211,7 +1152,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                           role="option"
                           aria-selected={isActive}
                           className={`flex items-center gap-2 px-2.5 py-1.5 transition-colors ${
-                            isActive ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'
+                            isActive ? 'bg-subtle' : 'hover:bg-zinc-100'
                           }`}
                         >
                           <button
@@ -1223,29 +1164,29 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                             <div className="flex min-w-0 items-center gap-1.5">
                               <span
                                 className={`font-mono text-[12.5px] font-semibold ${
-                                  item.trigger === '$' ? 'text-violet-300' : 'text-emerald-300'
+                                  item.trigger === '$' ? 'text-violet-800' : 'text-emerald-800'
                                 }`}
                               >
                                 {item.command}
                               </span>
                               {item.argsHint && (
-                                <span className="truncate font-mono text-[11px] text-zinc-500">
+                                <span className="truncate font-mono text-[11px] text-muted">
                                   {item.argsHint}
                                 </span>
                               )}
                               {item.interactive && (
-                                <span className="shrink-0 rounded border border-emerald-500/25 bg-emerald-500/10 px-1 py-0.2 text-[9.5px] font-medium text-emerald-300">
+                                <span className="shrink-0 rounded border border-emerald-500/25 bg-emerald-500/10 px-1 py-0.2 text-[9.5px] font-medium text-emerald-800">
                                   menu
                                 </span>
                               )}
                               {item.source === 'skill' && item.trigger === '/' && (
-                                <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-violet-500/25 bg-violet-500/10 px-1 py-0.2 text-[9.5px] font-medium text-violet-300">
+                                <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-violet-500/25 bg-violet-500/10 px-1 py-0.2 text-[9.5px] font-medium text-violet-800">
                                   <Sparkles className="h-2.5 w-2.5" />
                                   skill
                                 </span>
                               )}
                             </div>
-                            <span className="truncate text-[11.5px] text-zinc-400">
+                            <span className="truncate text-[11.5px] text-muted">
                               {item.description}
                             </span>
                           </button>
@@ -1256,7 +1197,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                               onClick={() => applyHintSelection(item, true)}
                               aria-label={`Run ${item.command}`}
                               title={`Run ${item.command}`}
-                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 transition-colors hover:border-emerald-400/40 hover:bg-emerald-500/15 hover:text-emerald-200 active:scale-95"
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-subtle text-body transition-colors hover:border-emerald-400/40 hover:bg-emerald-500/15 hover:text-emerald-800 active:scale-95"
                             >
                               <CornerDownLeft className="h-3.5 w-3.5" />
                             </button>
@@ -1269,7 +1210,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
               )}
 
               {/* Native 2-Row Full-Width Mobile Composer Card (prevents narrow cramped textarea on 390px phones) */}
-              <div className="relative flex min-w-0 flex-col rounded-[22px] border border-white/[0.11] bg-[#141419] px-2.5 pt-2 pb-1.5 shadow-sm transition-colors focus-within:border-white/25">
+              <div className="reply-box relative flex min-w-0 flex-col rounded-[22px] border border-line bg-white px-2.5 pt-2 pb-1.5 shadow-sm transition-colors focus-within:border-line">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -1279,8 +1220,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                   className="hidden"
                 />
 
-                {/* Model and reasoning effort in use: one quiet line above the input */}
-                {modelEffortLabel && (
+                {modelEffortLabel && (desktopControls || showQuickKeys) && (
                   <button
                     type="button"
                     data-testid="composer-model-chip"
@@ -1288,13 +1228,13 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                     disabled={!modelCommand}
                     aria-label={`Model ${modelEffortLabel}${modelCommand ? '. Change model' : ''}`}
                     title={modelCommand ? `Change model (${modelCommand})` : undefined}
-                    className={`mb-0.5 inline-flex max-w-full min-w-0 items-center gap-1 self-start rounded-full px-1.5 py-0.5 text-[11px] text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-200 active:scale-[0.98] disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-zinc-400 ${
+                    className={`mb-0.5 inline-flex max-w-full min-w-0 items-center gap-1 self-start rounded-full px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-zinc-100 hover:text-ink active:scale-[0.98] disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-muted ${
                       agentSettingsCached ? 'opacity-60' : ''
                     }`}
                   >
-                    <Cpu className="h-3 w-3 shrink-0 text-zinc-500" />
+                    <Cpu className="h-3 w-3 shrink-0 text-muted" />
                     <span className="min-w-0 truncate font-medium">{modelEffortLabel}</span>
-                    {modelCommand && <ChevronDown className="h-3 w-3 shrink-0 text-zinc-500" />}
+                    {modelCommand && <ChevronDown className="h-3 w-3 shrink-0 text-muted" />}
                   </button>
                 )}
 
@@ -1304,8 +1244,6 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                   rows={1}
                   value={text}
                   onChange={(e) => {
-                    insertedBySlashBtnRef.current = false;
-                    insertedLeadingSpaceRef.current = false;
                     setText(e.target.value);
                     setCursorPos(e.target.selectionStart ?? e.target.value.length);
                     setHintDismissed(false);
@@ -1319,6 +1257,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                   }}
                   onCompositionEnd={(e) => {
                     textareaComposingRef.current = false;
+                    setText(e.currentTarget.value);
                     setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
                   }}
                   onKeyDown={handleKeyDown}
@@ -1338,13 +1277,13 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                           : 'Message, /cmd, or $skill…'
                   }
                   disabled={!pane}
-                  className={`max-h-[128px] min-h-[36px] w-full resize-none bg-transparent px-1.5 py-1 text-[16px] leading-snug text-zinc-100 placeholder:text-zinc-500 focus:outline-none disabled:opacity-50 sm:text-[14px] ${
+                  className={`max-h-[128px] min-h-[36px] w-full resize-none bg-transparent px-1.5 py-1 text-[16px] leading-snug text-ink placeholder:text-muted focus:outline-none disabled:opacity-50 sm:text-[14px] ${
                     isTerminalContext ? 'font-mono' : ''
                   }`}
                 />
 
-                {/* Row 2: Compact toolbar (+ / Cmd-Live / ⚡ / ⌨ on left, Send ↑ on right) */}
-                <div className="mt-0.5 flex items-center justify-between gap-1">
+                {/* Composer actions */}
+                <div className="reply-tools mt-0.5 flex items-center justify-between gap-1">
                   <div className="flex items-center gap-0.5">
                     <button
                       type="button"
@@ -1352,39 +1291,23 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                       disabled={!pane || isUploading}
                       aria-label="Attach photo or screenshot"
                       title="Attach photo or screenshot"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white active:scale-95 disabled:opacity-40"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-subtle text-body transition-colors hover:bg-zinc-100 hover:text-ink active:scale-95 disabled:opacity-40"
                     >
                       {isUploading ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+                        <Loader2 className="h-4 w-4 animate-spin text-emerald-800" />
                       ) : (
                         <Plus className="h-4 w-4" />
                       )}
                     </button>
 
-                    {isAgentChatContext && (
-                      <button
-                        type="button"
-                        onClick={handleToggleCommandPicker}
-                        aria-label="Slash commands and skills"
-                        title="Slash commands (/) & skills ($)"
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors active:scale-95 ${
-                          showHintMenu
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100'
-                        }`}
-                      >
-                        <Slash className="h-4 w-4" />
-                      </button>
-                    )}
-
-                    {isAgentChatContext && effectiveBrand === 'codex' && (
+                    {desktopControls && isAgentChatContext && effectiveBrand === 'codex' && (
                       <button
                         type="button"
                         onClick={() => void handleKeyTap('Shift+Left', '⇧←')}
                         disabled={!pane}
                         aria-label="Send Shift+Left"
                         title="Send Shift+← (Codex options / agents)"
-                        className="flex h-7 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.05] px-2 font-mono text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white active:scale-95 disabled:opacity-40"
+                        className="flex h-7 shrink-0 items-center justify-center rounded-full border border-line bg-subtle px-2 font-mono text-[11px] font-medium text-body transition-colors hover:bg-zinc-100 hover:text-ink active:scale-95 disabled:opacity-40"
                       >
                         ⇧←
                       </button>
@@ -1394,26 +1317,14 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
 
                     <button
                       type="button"
-                      onClick={() => setManualActionsOpen((v) => !v)}
-                      aria-label="Quick approvals"
-                      title="Quick approvals"
-                      className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors active:scale-95 ${
-                        showApprovalBar
-                          ? 'bg-amber-500/15 text-amber-300'
-                          : 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'
-                      }`}
-                    >
-                      <Zap className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => setShowQuickKeys((v) => !v)}
+                      aria-expanded={showQuickKeys}
                       aria-label="Toggle terminal keys"
                       title="Terminal keys"
                       className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors active:scale-95 ${
                         showQuickKeys
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'
+                          ? 'bg-emerald-500/15 text-emerald-800'
+                          : 'text-muted hover:bg-zinc-100 hover:text-ink'
                       }`}
                     >
                       <Keyboard className="h-4 w-4" />
@@ -1421,7 +1332,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
-                    {sentFeedback && !isBlocked && (
+                    {sentFeedback && (
                       <span
                         className={`pointer-events-none shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${feedbackBadgeClass}`}
                       >
@@ -1433,9 +1344,9 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                       onClick={() => void handleSubmit()}
                       disabled={!canSend}
                       aria-label="Send message"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-950 transition-all hover:bg-white active:scale-90 disabled:bg-zinc-800 disabled:text-zinc-600"
+                      className="reply-send flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-all hover:bg-emerald-900 active:scale-90 disabled:bg-zinc-200 disabled:text-muted"
                     >
-                      <ArrowUp className="h-4 w-4 stroke-[2.5]" />
+                      {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4 stroke-[2.5]" />}
                     </button>
                   </div>
                 </div>
@@ -1456,7 +1367,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                   flashFeedback('Not connected');
                 }
               }}
-              className="flex min-w-0 items-center gap-1.5 rounded-[26px] border border-white/[0.11] bg-[#141419] py-1.5 pr-1.5 pl-2.5 shadow-sm transition-colors focus-within:border-white/25"
+              className="flex min-w-0 items-center gap-1.5 rounded-[26px] border border-line bg-white py-1.5 pr-1.5 pl-2.5 shadow-sm transition-colors focus-within:border-line"
             >
               {modeToggleButton}
               <input
@@ -1484,7 +1395,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                 autoComplete="off"
                 spellCheck={false}
                 enterKeyHint="send"
-                className="min-h-[36px] min-w-0 flex-1 bg-transparent font-mono text-[16px] text-zinc-100 placeholder:text-zinc-500 focus:outline-none sm:text-[13.5px]"
+                className="min-h-[36px] min-w-0 flex-1 bg-transparent font-mono text-[16px] text-ink placeholder:text-muted focus:outline-none sm:text-[13.5px]"
               />
               {sentFeedback && (
                 <span
@@ -1500,8 +1411,8 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                 title="Terminal keys"
                 className={`flex h-9 w-8 shrink-0 items-center justify-center rounded-full transition-colors active:scale-95 ${
                   showQuickKeys
-                    ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'
+                    ? 'bg-emerald-500/15 text-emerald-800'
+                    : 'text-muted hover:bg-zinc-100 hover:text-ink'
                 }`}
               >
                 <Keyboard className="h-4 w-4" />
@@ -1509,7 +1420,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
               <button
                 type="submit"
                 aria-label="Send command"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-950 transition-all hover:bg-white active:scale-90"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-all hover:bg-emerald-900 active:scale-90"
               >
                 <ArrowUp className="h-4.5 w-4.5 stroke-[2.5]" />
               </button>

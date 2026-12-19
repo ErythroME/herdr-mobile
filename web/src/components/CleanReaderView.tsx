@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -32,6 +32,7 @@ import {
   extractInteractiveCommandPanel,
   type ActiveSlashCommand,
 } from './InteractiveCommandPanel';
+import { useDesktopControls } from '../hooks/useDesktopControls';
 import { MarkdownContent } from './MarkdownContent';
 
 export type { ActiveSlashCommand };
@@ -49,8 +50,10 @@ interface CleanReaderViewProps {
   onDismissSlashCommand?: () => void;
   onSendKeys?: (keys: string[]) => Promise<void> | void;
   onOpenImage: (img: DetectedImage) => void;
-  onQuickPrompt?: (text: string) => void;
+  onAnswerCodex?: (title: string, labels: string[], index: number) => Promise<void>;
+  onQuickPrompt?: (text: string) => Promise<void>;
   onSwitchToTerm?: () => void;
+  onCopyResponse: (text: string) => void;
   /** Reads the pane's visible screen again (for checking a menu before answering it); throws when unreachable. */
   onReadPaneText?: () => Promise<string | null>;
   /** `chat` is a saved copy from an earlier visit, shown until the live transcript arrives. */
@@ -420,15 +423,15 @@ function ErrorAlertCard({
   };
 
   return (
-    <div className="rounded-2xl border border-rose-500/35 bg-rose-500/[0.09] px-3.5 py-3 text-rose-100 shadow-sm">
+    <div className="rounded-2xl border border-rose-500/35 bg-rose-500/[0.09] px-3.5 py-3 text-rose-800 shadow-sm">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-          <span className="text-[11.5px] font-semibold tracking-wide text-rose-300 uppercase">
+          <AlertCircle className="h-4 w-4 shrink-0 text-rose-800" />
+          <span className="text-[11.5px] font-semibold tracking-wide text-rose-800 uppercase">
             {label}
           </span>
           {model && (
-            <span className="truncate rounded-md border border-rose-400/20 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] text-rose-200/80">
+            <span className="truncate rounded-md border border-rose-400/20 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] text-rose-800">
               {model}
             </span>
           )}
@@ -437,13 +440,13 @@ function ErrorAlertCard({
           type="button"
           onClick={() => void handleCopy()}
           aria-label="Copy error"
-          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-lg border border-rose-400/20 bg-black/25 px-2 text-[10.5px] font-medium text-rose-200 transition-colors hover:bg-black/40"
+          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-lg border border-rose-400/20 bg-subtle px-2 text-[10.5px] font-medium text-rose-800 transition-colors hover:bg-subtle"
         >
-          {copied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+          {copied ? <Check className="h-3 w-3 text-emerald-800" /> : <Copy className="h-3 w-3" />}
           <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
-      <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap text-rose-100/95 break-words [overflow-wrap:anywhere]">
+      <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap text-rose-800 break-words [overflow-wrap:anywhere]">
         {text}
       </p>
     </div>
@@ -520,17 +523,17 @@ function InlineImageCard({
   }, [image.src]);
 
   return (
-    <div className="group overflow-hidden rounded-xl border border-white/[0.1] bg-[#121216]/90 shadow-md shadow-black/35 backdrop-blur-sm transition-colors hover:border-white/20">
+    <div className="group overflow-hidden rounded-xl border border-line bg-white/90 shadow-md backdrop-blur-sm transition-colors hover:border-zinc-300">
       <button
         type="button"
         onClick={() => onOpen(image)}
-        className="relative flex w-full items-center justify-center bg-[#070709] focus:outline-none"
+        className="relative flex w-full items-center justify-center bg-subtle focus:outline-none"
         title={`View ${image.name}`}
       >
         {failed ? (
-          <div className="flex h-32 w-full flex-col items-center justify-center gap-1.5 px-4 text-center text-zinc-500">
-            <ImageIcon className="h-5 w-5 text-zinc-600" />
-            <span className="truncate text-xs text-zinc-400">{image.name}</span>
+          <div className="flex h-32 w-full flex-col items-center justify-center gap-1.5 px-4 text-center text-muted">
+            <ImageIcon className="h-5 w-5 text-muted" />
+            <span className="truncate text-xs text-muted">{image.name}</span>
           </div>
         ) : (
           <img
@@ -543,26 +546,26 @@ function InlineImageCard({
         )}
       </button>
 
-      <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5">
+      <div className="flex items-center justify-between gap-2 border-t border-line bg-subtle px-2.5 py-1.5">
         <button
           type="button"
           onClick={() => onOpen(image)}
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
         >
-          <ImageIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400/80" />
-          <span className="truncate font-mono text-[11px] font-medium text-zinc-200">
+          <ImageIcon className="h-3.5 w-3.5 shrink-0 text-emerald-800" />
+          <span className="truncate font-mono text-[11px] font-medium text-ink">
             {image.name}
           </span>
           {sizeLabel ? (
-            <span className="shrink-0 rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+            <span className="shrink-0 rounded-md border border-line bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-muted">
               {sizeLabel}
             </span>
           ) : image.kind === 'remote' ? (
-            <span className="shrink-0 rounded-md border border-sky-500/20 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-300">
+            <span className="shrink-0 rounded-md border border-sky-500/20 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-800">
               URL
             </span>
           ) : image.kind === 'inline' ? (
-            <span className="shrink-0 rounded-md border border-violet-500/20 bg-violet-500/10 px-1.5 py-0.5 text-[10px] text-violet-300">
+            <span className="shrink-0 rounded-md border border-violet-500/20 bg-violet-500/10 px-1.5 py-0.5 text-[10px] text-violet-800">
               Inline
             </span>
           ) : null}
@@ -576,7 +579,7 @@ function InlineImageCard({
           onClick={(e) => e.stopPropagation()}
           title={image.kind === 'remote' ? 'Open image' : 'Download image'}
           aria-label={image.kind === 'remote' ? `Open ${image.name}` : `Download ${image.name}`}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-zinc-100 hover:text-ink"
         >
           {image.kind === 'remote' ? (
             <ExternalLink className="h-3.5 w-3.5" />
@@ -618,17 +621,17 @@ function ThinkingDisclosure({ thinking }: { thinking: string }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[12px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-zinc-200"
+        className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[12px] font-medium text-muted transition-colors hover:bg-zinc-100 hover:text-ink"
       >
         <ChevronRight
-          className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-150 ${
+          className={`h-3.5 w-3.5 text-muted transition-transform duration-150 ${
             open ? 'rotate-90' : ''
           }`}
         />
         <span>Thought process</span>
       </button>
       {open && (
-        <div className="mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-white/[0.07] bg-[#0e0e12] px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap text-zinc-400 break-words [overflow-wrap:anywhere]">
+        <div className="mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-line bg-subtle px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap text-muted break-words [overflow-wrap:anywhere]">
           {thinking}
         </div>
       )}
@@ -769,6 +772,7 @@ function StructuredQuestionCard({
   toolStatus,
   canReplyDirectly,
   canControlRunningAskUser,
+  onAnswerCodex,
   onQuickPrompt,
   onSendKeys,
 }: {
@@ -776,23 +780,36 @@ function StructuredQuestionCard({
   toolStatus: ChatToolCall['status'];
   canReplyDirectly: boolean;
   canControlRunningAskUser: boolean;
-  onQuickPrompt?: (text: string) => void;
+  onAnswerCodex?: (title: string, labels: string[], index: number) => Promise<void>;
+  onQuickPrompt?: (text: string) => Promise<void>;
   onSendKeys?: (keys: string[]) => Promise<void> | void;
 }) {
   const [pickedLabel, setPickedLabel] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
   const interactive =
     !pickedLabel &&
-    ((canControlRunningAskUser && Boolean(onSendKeys)) ||
+    (Boolean(onAnswerCodex) || (canControlRunningAskUser && Boolean(onSendKeys)) ||
       (canReplyDirectly && Boolean(onQuickPrompt)));
 
-  const handlePick = (optIndex: number, label: string) => {
-    if (!interactive) return;
-    setPickedLabel(label);
-    if (canControlRunningAskUser && onSendKeys) {
-      const keys = [...Array.from({ length: optIndex }, () => 'Down'), 'Enter'];
-      void onSendKeys(keys);
-    } else if (canReplyDirectly && onQuickPrompt) {
-      onQuickPrompt(label);
+  const handlePick = async (optIndex: number, label: string) => {
+    if (!interactive || sending) return;
+    setSending(true);
+    setFailed(false);
+    try {
+      if (onAnswerCodex) {
+        const group = data.groups[0];
+        await onAnswerCodex(group.title, group.options.map((opt) => opt.label), optIndex);
+      } else if (canControlRunningAskUser && onSendKeys) {
+        await onSendKeys([...Array.from({ length: optIndex }, () => 'Down'), 'Enter']);
+      } else if (canReplyDirectly && onQuickPrompt) {
+        await onQuickPrompt(label);
+      }
+      setPickedLabel(label);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSending(false);
     }
   };
 
@@ -802,17 +819,17 @@ function StructuredQuestionCard({
       className={`rounded-2xl border px-3.5 py-2.5 ${
         interactive
           ? 'border-emerald-500/30 bg-emerald-500/[0.06]'
-          : 'border-white/[0.08] bg-[#121217]/90'
+          : 'border-line bg-white/90'
       }`}
     >
       {data.message && (
-        <p className="mb-1.5 text-[13px] font-medium text-zinc-100">{data.message}</p>
+        <p className="mb-1.5 text-[13px] font-medium text-ink">{data.message}</p>
       )}
       <div className="space-y-2">
         {data.groups.map((group, gIdx) => (
           <div key={gIdx} className="space-y-1.5">
             {group.title && group.title !== data.message && (
-              <div className="text-[12px] font-semibold text-zinc-300">{group.title}</div>
+              <div className="text-[12px] font-semibold text-body">{group.title}</div>
             )}
             <div className="flex flex-col gap-1.5">
               {group.options.map((opt, optIdx) => {
@@ -823,12 +840,13 @@ function StructuredQuestionCard({
                       key={optIdx}
                       type="button"
                       data-testid="structured-question-option"
-                      onClick={() => handlePick(optIdx, opt.label)}
-                      className="flex w-full flex-col items-start rounded-xl border border-white/10 bg-[#151821] px-3 py-2 text-left transition-colors hover:border-emerald-400/40 hover:bg-emerald-500/12 active:scale-[0.99]"
+                      disabled={sending}
+                      onClick={() => void handlePick(optIdx, opt.label)}
+                      className="flex w-full flex-col items-start rounded-xl border border-line bg-white px-3 py-2 text-left transition-colors hover:border-emerald-400/40 hover:bg-emerald-500/12 active:scale-[0.99]"
                     >
-                      <span className="text-[13px] font-medium text-zinc-100">{opt.label}</span>
+                      <span className="text-[13px] font-medium text-ink">{opt.label}</span>
                       {opt.description && (
-                        <span className="mt-0.5 text-[11.5px] text-zinc-400">{opt.description}</span>
+                        <span className="mt-0.5 text-[11.5px] text-muted">{opt.description}</span>
                       )}
                     </button>
                   );
@@ -839,13 +857,13 @@ function StructuredQuestionCard({
                     data-testid="structured-question-option"
                     className={`flex w-full flex-col items-start rounded-xl border px-3 py-1.5 text-left ${
                       isPicked
-                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100'
-                        : 'border-white/[0.06] bg-white/[0.025] text-zinc-300'
+                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-800'
+                        : 'border-line bg-subtle text-body'
                     }`}
                   >
                     <span className="text-[12.5px]">{opt.label}</span>
                     {opt.description && (
-                      <span className="mt-0.5 text-[11px] text-zinc-500">{opt.description}</span>
+                      <span className="mt-0.5 text-[11px] text-muted">{opt.description}</span>
                     )}
                   </div>
                 );
@@ -855,38 +873,43 @@ function StructuredQuestionCard({
         ))}
       </div>
       {canControlRunningAskUser && onSendKeys && !pickedLabel && (
-        <div className="mt-2 flex items-center justify-between gap-2 border-t border-white/[0.07] pt-2">
-          <span className="text-[11px] text-zinc-400">Tap an option to answer</span>
+        <div className="mt-2 flex items-center justify-between gap-2 border-t border-line pt-2">
+          <span className="text-[11px] text-muted">Tap an option to answer</span>
           <button
             type="button"
-            onClick={() => void onSendKeys(['Escape'])}
-            className="rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/10 hover:text-white"
+            disabled={sending}
+            onClick={async () => {
+              try { await onSendKeys(['Escape']); } catch { setFailed(true); }
+            }}
+            className="rounded-lg border border-line bg-subtle px-2.5 py-1 text-[11px] font-medium text-body hover:bg-zinc-100 hover:text-ink"
           >
             Esc
           </button>
         </div>
       )}
+      {sending && <p role="status" className="mt-2 text-xs text-muted">Confirming selection…</p>}
+      {failed && <p role="alert" className="mt-2 text-xs text-rose-800">Answer not confirmed. Check the session before retrying.</p>}
       {pickedLabel && (
-        <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-emerald-300">
+        <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-emerald-800">
           <Check className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">Sent: {pickedLabel}</span>
         </div>
       )}
       {!interactive && !pickedLabel && toolStatus === 'running' && (
-        <div className="mt-1.5 text-[11px] text-zinc-500">Use the option panel below to respond</div>
+        <div className="mt-1.5 text-[11px] text-muted">Use the option panel below to respond</div>
       )}
     </div>
   );
 }
 
 function diffLineClass(line: string): string {
-  if (line.startsWith('@@') || line.startsWith('diff --git')) return 'bg-sky-500/10 text-sky-300';
+  if (line.startsWith('@@') || line.startsWith('diff --git')) return 'bg-sky-500/10 text-sky-800';
   if (/^(?:\+\+\+|---)(?:\s|$)/.test(line) || /^\*\*\* (?:Begin|End|Update|Add|Delete|Move)\b/.test(line)) {
-    return 'font-semibold text-zinc-400';
+    return 'font-semibold text-muted';
   }
-  if (line.startsWith('+')) return 'bg-emerald-500/12 text-emerald-300';
-  if (line.startsWith('-')) return 'bg-rose-500/12 text-rose-300';
-  return 'text-zinc-300';
+  if (line.startsWith('+')) return 'bg-emerald-500/12 text-emerald-800';
+  if (line.startsWith('-')) return 'bg-rose-500/12 text-rose-800';
+  return 'text-body';
 }
 
 /** Unified diffs (Codex file changes) and apply_patch bodies. */
@@ -895,7 +918,7 @@ const TOOL_DIFF_RE = /^(?:@@|--- \S|\+\+\+ \S|\*\*\* (?:Begin Patch|Update File:
 function ToolDetailText({ text }: { text: string }) {
   if (!TOOL_DIFF_RE.test(text)) {
     return (
-      <pre className="overflow-x-auto rounded-lg bg-black/35 p-2.5 font-mono text-[11.5px] leading-relaxed text-zinc-300 whitespace-pre">
+      <pre className="overflow-x-auto rounded-lg bg-subtle p-2.5 font-mono text-[11.5px] leading-relaxed text-body whitespace-pre">
         {text}
       </pre>
     );
@@ -903,7 +926,7 @@ function ToolDetailText({ text }: { text: string }) {
   return (
     <div
       data-testid="tool-diff"
-      className="overflow-x-auto rounded-lg bg-black/35 py-1.5 font-mono text-[11.5px] leading-relaxed"
+      className="overflow-x-auto rounded-lg bg-subtle py-1.5 font-mono text-[11.5px] leading-relaxed"
     >
       {text.split('\n').map((line, idx) => (
         <div key={idx} className={`px-2.5 whitespace-pre ${diffLineClass(line)}`}>
@@ -936,11 +959,34 @@ function summarizeToolSteps(tools: ChatToolCall[]): string {
   if (edits) parts.push(plural(edits, 'edit'));
   if (reads) parts.push(plural(reads, 'read'));
   if (other) parts.push(parts.length ? `${plural(other, 'other step')}` : plural(other, 'step'));
-  return parts.join(' · ');
+  return parts.join(', ');
 }
 
-/** Folds a finished turn's tool steps into one line; tapping it shows them again. */
-function ToolFold({ tools, renderTool }: { tools: ChatToolCall[]; renderTool: (tool: ChatToolCall) => ReactNode }) {
+// A turn can span many assistant messages. Anchor its steps on the first tool
+// message so expanding them survives new output. Keep questions and errors in place.
+function groupTurnSteps(messages: ChatMessage[]) {
+  let steps: ChatToolCall[] | undefined;
+  return messages.map((message) => {
+    if (message.role === 'user') steps = undefined;
+    const pinned: ChatToolCall[] = [];
+    let group: ChatToolCall[] | undefined;
+    for (const tool of message.tools ?? []) {
+      if (tool.status === 'error' || QUESTION_TOOL_NAME_RE.test(tool.name.trim())) {
+        pinned.push(tool);
+      } else {
+        if (!steps) {
+          steps = [];
+          group = steps;
+        }
+        steps.push(tool);
+      }
+    }
+    return { group, pinned };
+  });
+}
+
+function ToolFold({ tools }: { tools: ChatToolCall[] }) {
+  const running = tools.filter((tool) => tool.status === 'running').length;
   const [open, setOpen] = useState(false);
   return (
     <div className="min-w-0 max-w-full">
@@ -949,21 +995,24 @@ function ToolFold({ tools, renderTool }: { tools: ChatToolCall[]; renderTool: (t
         data-testid="tool-fold"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#131318] px-2.5 py-1.5 text-left text-[12px] text-zinc-400 transition-colors hover:border-white/20 hover:bg-[#18181f] hover:text-zinc-200 active:scale-[0.99]"
+        className="inline-flex min-h-8 max-w-full items-center gap-1.5 text-left text-xs text-muted hover:text-ink"
       >
-        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400/80 stroke-[2.5]" />
-        <span className="min-w-0 truncate text-[11.5px]">{summarizeToolSteps(tools)}</span>
+        {running > 0 && <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />}
+        <span className="min-w-0 truncate">
+          {running ? `${tools.length} ${tools.length === 1 ? 'step' : 'steps'}, ${running} running` : summarizeToolSteps(tools)}
+        </span>
         <ChevronRight
-          className={`h-3 w-3 shrink-0 text-zinc-500 transition-transform duration-150 ${open ? 'rotate-90' : ''}`}
+          className={`h-3 w-3 shrink-0 text-muted transition-transform duration-150 ${open ? 'rotate-90' : ''}`}
         />
       </button>
-      {open && <div className="mt-1.5 flex flex-col gap-1.5 border-l border-white/[0.08] pl-2.5">{tools.map(renderTool)}</div>}
+      {open && (
+        <div className="mt-1.5 flex flex-col gap-1.5 border-l border-line pl-2.5">
+          {tools.map((tool) => <ToolCallPill key={tool.id} tool={tool} />)}
+        </div>
+      )}
     </div>
   );
 }
-
-/** Steps a finished turn folds away once it has this many. */
-const TOOL_FOLD_MIN = 3;
 
 function ToolCallPill({ tool }: { tool: ChatToolCall }) {
   const [open, setOpen] = useState(false);
@@ -989,11 +1038,11 @@ function ToolCallPill({ tool }: { tool: ChatToolCall }) {
 
   const statusIcon =
     tool.status === 'done' ? (
-      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400 stroke-[2.5]" />
+      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-800 stroke-[2.5]" />
     ) : tool.status === 'error' ? (
-      <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+      <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-800" />
     ) : (
-      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-violet-400" />
+      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-violet-800" />
     );
 
   const label = tool.summary && tool.summary !== tool.name
@@ -1008,17 +1057,17 @@ function ToolCallPill({ tool }: { tool: ChatToolCall }) {
         disabled={!hasDetails}
         className={`inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[12px] transition-colors ${
           tool.status === 'error'
-            ? 'border-rose-500/25 bg-rose-500/[0.08] text-rose-200'
+            ? 'border-rose-500/25 bg-rose-500/[0.08] text-rose-800'
             : tool.status === 'running'
-              ? 'border-violet-500/25 bg-violet-500/[0.08] text-violet-200'
-              : 'border-white/[0.08] bg-[#131318] text-zinc-300'
-        } ${hasDetails ? 'cursor-pointer hover:border-white/20 hover:bg-[#18181f] active:scale-[0.99]' : 'cursor-default'}`}
+              ? 'border-violet-500/25 bg-violet-500/[0.08] text-violet-800'
+              : 'border-line bg-white text-body'
+        } ${hasDetails ? 'cursor-pointer hover:border-zinc-300 hover:bg-subtle active:scale-[0.99]' : 'cursor-default'}`}
       >
         {statusIcon}
         <span className="min-w-0 truncate font-mono text-[11.5px]">{label}</span>
         {hasDetails && (
           <ChevronRight
-            className={`h-3 w-3 shrink-0 text-zinc-500 transition-transform duration-150 ${
+            className={`h-3 w-3 shrink-0 text-muted transition-transform duration-150 ${
               open ? 'rotate-90' : ''
             }`}
           />
@@ -1026,20 +1075,20 @@ function ToolCallPill({ tool }: { tool: ChatToolCall }) {
       </button>
 
       {open && hasDetails && (
-        <div className="mt-1.5 overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d0d12]">
-          <div className="flex items-center justify-between border-b border-white/[0.06] bg-white/[0.02] px-3 py-1.5">
-            <span className="truncate font-mono text-[11px] font-medium text-zinc-400">
+        <div className="mt-1.5 overflow-hidden rounded-xl border border-line bg-subtle">
+          <div className="flex items-center justify-between border-b border-line bg-subtle px-3 py-1.5">
+            <span className="truncate font-mono text-[11px] font-medium text-muted">
               {tool.name}
             </span>
             <button
               type="button"
               onClick={() => void handleCopy()}
-              className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-200"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-muted hover:bg-zinc-100 hover:text-ink"
             >
               {copied ? (
                 <>
-                  <Check className="h-3 w-3 text-emerald-400" />
-                  <span className="text-emerald-300">Copied</span>
+                  <Check className="h-3 w-3 text-emerald-800" />
+                  <span className="text-emerald-800">Copied</span>
                 </>
               ) : (
                 <>
@@ -1052,7 +1101,7 @@ function ToolCallPill({ tool }: { tool: ChatToolCall }) {
           <div className="max-h-64 space-y-2.5 overflow-y-auto p-3">
             {tool.input?.trim() && (
               <div>
-                <div className="mb-1 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+                <div className="mb-1 text-[10px] font-semibold tracking-wider text-muted uppercase">
                   Input
                 </div>
                 <ToolDetailText text={tool.input} />
@@ -1060,10 +1109,10 @@ function ToolCallPill({ tool }: { tool: ChatToolCall }) {
             )}
             {tool.output?.trim() && (
               <div>
-                <div className="mb-1 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+                <div className="mb-1 text-[10px] font-semibold tracking-wider text-muted uppercase">
                   Output
                 </div>
-                <pre className="overflow-x-auto rounded-lg bg-black/35 p-2.5 font-mono text-[11.5px] leading-relaxed text-zinc-300 whitespace-pre">
+                <pre className="overflow-x-auto rounded-lg bg-subtle p-2.5 font-mono text-[11.5px] leading-relaxed text-body whitespace-pre">
                   {tool.output}
                 </pre>
               </div>
@@ -1087,11 +1136,30 @@ export function CleanReaderView({
   onDismissSlashCommand,
   onSendKeys,
   onOpenImage,
+  onAnswerCodex,
   onQuickPrompt,
   onSwitchToTerm,
+  onCopyResponse,
   onReadPaneText,
   chatIsCached = false,
 }: CleanReaderViewProps) {
+  const desktopControls = useDesktopControls();
+  const [starterError, setStarterError] = useState(false);
+  const renderResponse = (text: string) => (
+    <>
+      <MarkdownContent content={text} className="text-[1em]" />
+      <button
+        type="button"
+        aria-label="Copy response"
+        title="Copy response"
+        onClick={() => onCopyResponse(text)}
+        className="-ml-2 mt-0.5 flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-subtle hover:text-ink active:bg-subtle"
+      >
+        <Copy className="h-4 w-4" />
+      </button>
+    </>
+  );
+
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const pinnedRef = useRef(true);
   const [showJumpButton, setShowJumpButton] = useState(false);
@@ -1226,8 +1294,9 @@ export function CleanReaderView({
     };
   }, [hasChat, blocks, detectedImages]);
 
+  const turnSteps = useMemo(() => groupTurnSteps(chat?.messages ?? []), [chat?.messages]);
   const liveTailLines = useMemo(() => {
-    if (pane.agent_status !== 'working' && pane.agent_status !== 'blocked') return [];
+    if (pane.agent_status !== 'blocked') return [];
     return extractLiveTerminalTail(clean);
   }, [pane.agent_status, clean]);
 
@@ -1236,6 +1305,15 @@ export function CleanReaderView({
     if (!el) return;
     pinnedRef.current = true;
     setShowJumpButton(false);
+    // Keep the selected answer visible above the keyboard, even in a long picker.
+    const choice = el.querySelector<HTMLElement>('[data-selected="true"]');
+    if (choice && !smooth) {
+      const bounds = el.getBoundingClientRect();
+      const top = el.closest('main')?.querySelector('header')?.getBoundingClientRect().bottom ?? bounds.top;
+      const rect = choice.getBoundingClientRect();
+      el.scrollTop += rect.top + rect.height / 2 - (Math.max(bounds.top, top) + bounds.bottom) / 2;
+      return;
+    }
     el.scrollTo({
       top: el.scrollHeight,
       behavior: smooth ? 'smooth' : 'auto',
@@ -1280,6 +1358,7 @@ export function CleanReaderView({
       frame = requestAnimationFrame(() => scrollToBottom(false));
     });
     observer.observe(content);
+    if (scrollRef.current) observer.observe(scrollRef.current);
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
@@ -1290,7 +1369,11 @@ export function CleanReaderView({
     const el = scrollRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const isNearBottom = distanceFromBottom <= 80;
+    const choice = el.querySelector<HTMLElement>('[data-selected="true"]');
+    const viewport = el.getBoundingClientRect();
+    const rect = choice?.getBoundingClientRect();
+    const isNearBottom = distanceFromBottom <= 80 ||
+      Boolean(rect && rect.top >= viewport.top && rect.bottom <= viewport.bottom);
     pinnedRef.current = isNearBottom;
     setShowJumpButton(!isNearBottom);
   }, []);
@@ -1310,9 +1393,9 @@ export function CleanReaderView({
   const assistantLabel = activeTheme.label;
   // The model and reasoning effort the agent uses now, and the replies where they changed
   // (only changes are marked, so a long chat isn't stamped on every reply).
-  const currentModelEffort = formatModelEffort(chat?.settings);
   const modelChanges = useMemo(() => {
     const changes = new Map<string, string>();
+    if (!desktopControls) return changes;
     let previous = '';
     for (const m of chat?.messages ?? []) {
       if (m.role !== 'assistant') continue;
@@ -1322,9 +1405,12 @@ export function CleanReaderView({
       previous = label;
     }
     return changes;
-  }, [chat?.messages]);
+  }, [chat?.messages, desktopControls]);
   const isWorking = pane.agent_status === 'working';
   const isBlocked = pane.agent_status === 'blocked';
+  // Queued messages are visible in Codex's live pane before they enter its transcript.
+  const queued = effectiveBrand === 'codex' && isWorking &&
+    /^\s*(?:•\s*)?Messages to be submitted after next tool call\b/im.test(clean);
   const cleanIsBooting = useMemo(
     () => isStartingUp(clean, effectiveBrand, pane.terminal_title_stripped),
     [clean, effectiveBrand, pane.terminal_title_stripped]
@@ -1421,6 +1507,15 @@ export function CleanReaderView({
     onDismissSlashCommand?.();
   }, [rawInteractivePanel, onDismissSlashCommand]);
 
+  // Only the current turn can be waiting for a reply.
+  const lastPrompt = chat?.messages.map((message) => message.role).lastIndexOf('user') ?? -1;
+  const currentSteps = turnSteps.slice(lastPrompt + 1);
+  const hasQuestion = currentSteps.some(({ pinned }) => pinned.some((tool) =>
+    tool.status !== 'error' && parseStructuredQuestionTool(tool) &&
+    (tool.status === 'running' || tool.name === 'request_user_input_async' || isQuestionAnsweredByPrompt(tool.name))
+  ));
+  const hasRunningSteps = currentSteps.some(({ group }) => group?.some((tool) => tool.status === 'running'));
+
   const showWelcomeCanvas =
     !hasChat &&
     isAiAgent &&
@@ -1436,32 +1531,16 @@ export function CleanReaderView({
   const readerFontPx = Math.max(13, Math.min(19, fontSize + 2));
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#09090b]">
-      {/* Slim floating images chip (only shown when images exist) */}
-      {detectedImages.length > 0 && (
-        <div className="pointer-events-none absolute top-[calc(var(--safe-top-effective,0px)+3.35rem)] right-3 z-20 flex justify-end sm:top-[3.6rem]">
-          <button
-            type="button"
-            onClick={() => onOpenImage(detectedImages[detectedImages.length - 1])}
-            className="surface-glass pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-[11.5px] font-medium text-zinc-100 shadow-lg shadow-black/50 transition-all hover:border-white/25 active:scale-95"
-          >
-            <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
-            <span>
-              {detectedImages.length} {detectedImages.length === 1 ? 'image' : 'images'}
-            </span>
-          </button>
-        </div>
-      )}
-
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-canvas">
       {/* A saved copy is on screen until the live transcript arrives */}
       {chatIsCached && hasChat && (
         <div className="pointer-events-none absolute top-[calc(var(--safe-top-effective,0px)+3.35rem)] left-1/2 z-20 -translate-x-1/2 sm:top-[3.6rem]">
           <span
             data-testid="chat-cached-badge"
             role="status"
-            className="surface-glass inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1 text-[11px] font-medium text-zinc-300 shadow-lg shadow-black/50"
+            className="surface-glass inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-medium text-body shadow-lg"
           >
-            <Loader2 className="h-3 w-3 animate-spin text-zinc-400" />
+            <Loader2 className="h-3 w-3 animate-spin text-muted" />
             Updating…
           </span>
         </div>
@@ -1474,17 +1553,17 @@ export function CleanReaderView({
         className="flex-1 overflow-y-auto overflow-x-hidden"
       >
         {hasChat && chat ? (
-          <div className="mx-auto max-w-3xl space-y-5 px-4 pt-[calc(var(--safe-top-effective,0px)+3.5rem)] pb-4 sm:px-5 sm:pt-16">
+          <div className="mx-auto max-w-3xl space-y-4 px-4 pt-[calc(var(--safe-top-effective,0px)+3.5rem)] pb-4 sm:px-5 sm:pt-16">
             {chat.messages.map((msg, msgIdx) => {
               const attachedImages = messageImageMap.get(msg.id);
               const tsMs = parseTimestampMs(msg.timestamp);
               const relTime = tsMs ? formatRelativeTime(tsMs) : '';
-              const hasLaterUserMsg = chat.messages.slice(msgIdx + 1).some((m) => m.role === 'user');
+              const { group, pinned } = turnSteps[msgIdx];
 
               if (msg.role === 'user') {
                 return (
                   <div key={msg.id} className="flex flex-col items-end">
-                    <div className="max-w-[85%] rounded-2xl rounded-br-sm border border-white/[0.08] bg-[#222228] px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-zinc-100 break-words [overflow-wrap:anywhere]">
+                    <div className="user-message max-w-[85%] rounded-2xl rounded-br-sm border border-line bg-reply px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-ink break-words [overflow-wrap:anywhere]">
                       {msg.text}
                     </div>
                     {attachedImages && (
@@ -1496,89 +1575,78 @@ export function CleanReaderView({
                 );
               }
 
+              if (!group && !pinned.length && !msg.text.trim() && !msg.thinking?.trim() &&
+                  !attachedImages?.length && !modelChanges.has(msg.id)) return null;
+
               return (
                 <div key={msg.id} className="min-w-0 space-y-2">
-                  {/* Subtle Agent Header */}
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${activeTheme.avatarClass}`}
-                    >
-                      {activeTheme.iconKind === 'sparkles' ? (
-                        <Sparkles className="h-3 w-3" />
-                      ) : (
-                        <Terminal className="h-3 w-3" />
-                      )}
-                    </span>
-                    <span className="text-[12.5px] font-semibold text-zinc-200">
-                      {assistantLabel}
-                    </span>
-                    {relTime && <span className="text-[11px] text-zinc-500">{relTime}</span>}
-                    {modelChanges.get(msg.id) && (
+                  {desktopControls && (
+                    <div className="flex items-center gap-2">
                       <span
-                        data-testid="reply-model-change"
-                        className="min-w-0 truncate font-mono text-[11px] text-zinc-500"
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${activeTheme.avatarClass}`}
                       >
-                        · {modelChanges.get(msg.id)}
+                        {activeTheme.iconKind === 'sparkles' ? (
+                          <Sparkles className="h-3 w-3" />
+                        ) : (
+                          <Terminal className="h-3 w-3" />
+                        )}
                       </span>
-                    )}
-                  </div>
+                      <span className="text-[12.5px] font-semibold text-ink">
+                        {assistantLabel}
+                      </span>
+                      {relTime && <span className="text-[11px] text-muted">{relTime}</span>}
+                      {modelChanges.get(msg.id) && (
+                        <span
+                          data-testid="reply-model-change"
+                          className="min-w-0 truncate font-mono text-[11px] text-muted"
+                        >
+                          · {modelChanges.get(msg.id)}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {/* Collapsible Thinking */}
                   {msg.thinking?.trim() && <ThinkingDisclosure thinking={msg.thinking} />}
 
-                  {/* Collapsible Tool Call Pills & Structured Question Cards */}
-                  {msg.tools && msg.tools.length > 0 && (() => {
-                    const renderTool = (tool: ChatToolCall) => {
-                      const questionData = parseStructuredQuestionTool(tool);
-                      // A saved copy may be out of date: it never answers anything.
-                      const canControlRunningAskUser = Boolean(
-                        questionData?.kind === 'ask_user' &&
-                          tool.status === 'running' &&
-                          !interactivePanel &&
-                          !chatIsCached &&
-                          onSendKeys
-                      );
-                      const canReplyDirectly = Boolean(
-                        questionData &&
-                          questionData.kind === 'questions' &&
-                          isQuestionAnsweredByPrompt(tool.name) &&
-                          !hasLaterUserMsg &&
-                          !interactivePanel &&
-                          !chatIsCached &&
-                          onQuickPrompt
-                      );
-                      return (
-                        <div key={tool.id} className="space-y-1.5">
-                          <ToolCallPill tool={tool} />
-                          {questionData && (
-                            <StructuredQuestionCard
-                              data={questionData}
-                              toolStatus={tool.status}
-                              canReplyDirectly={canReplyDirectly}
-                              canControlRunningAskUser={canControlRunningAskUser}
-                              onQuickPrompt={onQuickPrompt}
-                              onSendKeys={onSendKeys}
-                            />
-                          )}
-                        </div>
-                      );
-                    };
-                    // A finished turn's steps fold into one line. Questions, failures and anything
-                    // still running stay in view.
-                    const turnSettled = hasLaterUserMsg || !(isWorking || isBlocked);
-                    const isPinned = (tool: ChatToolCall) =>
-                      tool.status !== 'done' || parseStructuredQuestionTool(tool) !== null;
-                    const foldable = turnSettled ? msg.tools.filter((t) => !isPinned(t)) : [];
-                    const folding = foldable.length >= TOOL_FOLD_MIN;
-                    // One flat keyed list either way, so rows that stay visible (a question card
-                    // that says "Sent", an expanded row) keep their state when the turn folds.
-                    const rows: ReactNode[] = [];
-                    if (folding) rows.push(<ToolFold key="__tool-fold" tools={foldable} renderTool={renderTool} />);
-                    for (const tool of msg.tools) {
-                      if (!folding || isPinned(tool)) rows.push(renderTool(tool));
+                  {group && <ToolFold tools={group} />}
+                  {pinned.map((tool) => {
+                    const questionData = parseStructuredQuestionTool(tool);
+                    if (!questionData || tool.status === 'error') {
+                      return <ToolCallPill key={tool.id} tool={tool} />;
                     }
-                    return <div className="flex flex-col gap-1.5 py-0.5">{rows}</div>;
-                  })()}
+                    const isCodexQuestion = tool.name === 'request_user_input_async';
+                    if (!isCodexQuestion && msgIdx > lastPrompt && interactivePanel?.isInteractive) return null;
+                    // A saved copy may be out of date: it never answers anything.
+                    const canControlRunningAskUser = Boolean(
+                      questionData.kind === 'ask_user' && msgIdx > lastPrompt &&
+                        tool.status === 'running' &&
+                        !interactivePanel &&
+                        !chatIsCached &&
+                        onSendKeys
+                    );
+                    const canReplyDirectly = Boolean(
+                      questionData.kind === 'questions' &&
+                        isQuestionAnsweredByPrompt(tool.name) &&
+                        msgIdx > lastPrompt &&
+                        !interactivePanel &&
+                        !chatIsCached &&
+                        onQuickPrompt
+                    );
+                    return (
+                      <StructuredQuestionCard
+                        key={tool.id}
+                        data={questionData}
+                        onAnswerCodex={isCodexQuestion && !chatIsCached && msgIdx > lastPrompt &&
+                          questionData.groups.length === 1 ? onAnswerCodex : undefined}
+                        toolStatus={tool.status}
+                        canReplyDirectly={canReplyDirectly}
+                        canControlRunningAskUser={canControlRunningAskUser}
+                        onQuickPrompt={onQuickPrompt}
+                        onSendKeys={onSendKeys}
+                      />
+                    );
+                  })}
 
                   {/* Assistant Error Card or Markdown Prose */}
                   {msg.text.trim() &&
@@ -1586,7 +1654,7 @@ export function CleanReaderView({
                       <ErrorAlertCard text={msg.text} model={msg.model} />
                     ) : (
                       <div style={{ fontSize: `${readerFontPx}px` }}>
-                        <MarkdownContent content={msg.text} className="text-[1em]" />
+                        {renderResponse(msg.text)}
                       </div>
                     ))}
 
@@ -1600,13 +1668,13 @@ export function CleanReaderView({
 
             {/* Unmatched / inline terminal images */}
             {chatTrailingImages.length > 0 && (
-              <div className="rounded-2xl border border-white/[0.08] bg-[#101014]/90 p-3">
+              <div className="rounded-2xl border border-line bg-white/90 p-3">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
-                    <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <ImageIcon className="h-3.5 w-3.5 text-emerald-800" />
                     <span>Generated Images</span>
                   </div>
-                  <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                  <span className="rounded-md border border-line bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-muted">
                     {chatTrailingImages.length}
                   </span>
                 </div>
@@ -1644,56 +1712,23 @@ export function CleanReaderView({
               </div>
             )}
 
-            {/* Live Status Activity Bar */}
-            {(isWorking || isBlocked) && (
-              <div
-                className={`rounded-2xl border px-3.5 py-2.5 ${
-                  isBlocked
-                    ? 'border-amber-500/30 bg-amber-500/[0.08]'
-                    : 'border-white/[0.08] bg-[#121217]'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  {isBlocked ? (
-                    <AlertCircle className="h-4 w-4 shrink-0 animate-pulse text-amber-400" />
-                  ) : (
-                    <span className="relative flex h-2 w-2 shrink-0">
-                      <span
-                        className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${workingDotClass}`}
-                      />
-                      <span
-                        className={`relative inline-flex h-2 w-2 rounded-full ${workingDotClass}`}
-                      />
-                    </span>
-                  )}
-                  <span
-                    className={`shrink-0 text-[13px] font-medium ${
-                      isBlocked ? 'text-amber-200' : 'text-zinc-200'
-                    }`}
-                  >
-                    {isBlocked
-                      ? 'Waiting for your approval…'
-                      : `${assistantLabel} is working…`}
-                  </span>
-                  {currentModelEffort && (
-                    <span
-                      data-testid="working-model"
-                      className="ml-auto min-w-0 truncate font-mono text-[11px] text-zinc-500"
-                    >
-                      {currentModelEffort}
-                    </span>
-                  )}
-                </div>
-
-                {liveTailLines.length > 0 && (
-                  <div className="mt-1.5 space-y-0.5 pl-4 font-mono text-[11.5px] leading-snug text-zinc-400">
-                    {liveTailLines.map((line, idx) => (
-                      <p key={idx} className="truncate">
-                        {line}
-                      </p>
-                    ))}
-                  </div>
-                )}
+            {!interactivePanel && !hasQuestion && isBlocked && (
+              <div role="status" className="space-y-1 text-sm text-amber-800">
+                <p className="font-medium">Waiting for your reply</p>
+                {liveTailLines.map((line, idx) => (
+                  <p key={idx} className="break-words font-mono text-xs text-body">{line}</p>
+                ))}
+              </div>
+            )}
+            {queued && (
+              <p role="status" className="text-sm text-muted">
+                Message queued. Codex will read it after the current tool finishes.
+              </p>
+            )}
+            {!queued && !interactivePanel && !hasQuestion && isWorking && !hasRunningSteps && (
+              <div role="status" className="flex items-center gap-2 text-sm text-muted">
+                <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
+                Working…
               </div>
             )}
 
@@ -1702,7 +1737,7 @@ export function CleanReaderView({
         ) : showWelcomeCanvas ? (
           <div className="flex min-h-full flex-col items-center justify-center px-5 pt-[calc(var(--safe-top-effective,0px)+4.5rem)] pb-8 text-center">
             <div
-              className={`mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border ${activeTheme.avatarClass} ${activeTheme.glowClass}`}
+              className={`mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border ${activeTheme.avatarClass}`}
             >
               {activeTheme.iconKind === 'sparkles' ? (
                 <Sparkles className="h-6 w-6" />
@@ -1711,19 +1746,19 @@ export function CleanReaderView({
               )}
             </div>
 
-            <h3 className="text-lg font-semibold tracking-tight text-zinc-100">
+            <h3 className="text-lg font-semibold tracking-tight text-ink">
               {welcomeTitle}
             </h3>
 
             <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
               {folderName && (
-                <span className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#111115] px-2.5 py-1 text-[11.5px] font-medium text-zinc-300">
-                  <Folder className="h-3 w-3 shrink-0 text-zinc-400" />
+                <span className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-[11.5px] font-medium text-body">
+                  <Folder className="h-3 w-3 shrink-0 text-muted" />
                   <span className="truncate">{folderName}</span>
                 </span>
               )}
               {isWorking ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-[#14141a] px-2.5 py-1 text-[11.5px] font-medium text-zinc-200">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-[11.5px] font-medium text-ink">
                   <span className="relative flex h-2 w-2 shrink-0">
                     <span
                       className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${workingDotClass}`}
@@ -1733,35 +1768,39 @@ export function CleanReaderView({
                   <span>{assistantLabel} is working…</span>
                 </span>
               ) : startingUp ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#111115] px-2.5 py-1 text-[11.5px] font-medium text-zinc-400">
-                  <Loader2 className="h-3 w-3 shrink-0 animate-spin text-zinc-400" />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-[11.5px] font-medium text-muted">
+                  <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted" />
                   <span>Starting {assistantLabel}…</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11.5px] font-medium text-emerald-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11.5px] font-medium text-emerald-800">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   <span>Ready</span>
                 </span>
               )}
             </div>
 
-            <p className="mt-3 max-w-sm text-[13px] leading-relaxed text-zinc-500">
+            <p className="mt-3 max-w-sm text-[13px] leading-relaxed text-muted">
               {startingUp
                 ? `Launching ${welcomeTitle} in ${folderName || 'your workspace'}…`
                 : 'Ask anything about this codebase or pick a quick start below.'}
             </p>
 
+            {starterError && <p role="alert" className="mt-2 text-sm text-rose-800">Send not confirmed.</p>}
             <div className="mt-6 grid w-full max-w-md grid-cols-1 gap-2 sm:grid-cols-2">
               {STARTER_PROMPTS.map((item) => (
                 <button
                   key={item.title}
                   type="button"
                   disabled={startingUp || isWorking}
-                  onClick={() => onQuickPrompt?.(item.prompt)}
-                  className="rounded-2xl border border-white/[0.08] bg-[#111115] px-3.5 py-3 text-left transition-all hover:border-white/18 hover:bg-[#16161c] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+                  onClick={async () => {
+                    setStarterError(false);
+                    try { await onQuickPrompt?.(item.prompt); } catch { setStarterError(true); }
+                  }}
+                  className="rounded-2xl border border-line bg-white px-3.5 py-3 text-left transition-all hover:border-zinc-300 hover:bg-subtle active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  <div className="text-[13px] font-medium text-zinc-100">{item.title}</div>
-                  <div className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-zinc-500">
+                  <div className="text-[13px] font-medium text-ink">{item.title}</div>
+                  <div className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-muted">
                     {item.prompt}
                   </div>
                 </button>
@@ -1772,7 +1811,7 @@ export function CleanReaderView({
               <button
                 type="button"
                 onClick={onSwitchToTerm}
-                className="mt-6 inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-zinc-500 transition-colors hover:bg-white/[0.05] hover:text-zinc-300 active:scale-95"
+                className="mt-6 inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-zinc-100 hover:text-body active:scale-95"
               >
                 <Terminal className="h-3.5 w-3.5" />
                 <span>Inspect startup terminal</span>
@@ -1780,11 +1819,11 @@ export function CleanReaderView({
             )}
           </div>
         ) : blocks.length === 0 && detectedImages.length === 0 && !interactivePanel ? (
-          <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center text-zinc-500">
-            <TerminalSquare className="mb-2.5 h-7 w-7 text-zinc-600" />
-            <p className="text-sm font-medium text-zinc-300">Ready for your message</p>
-            <p className="mt-1 max-w-xs text-xs leading-relaxed text-zinc-500">
-              Send a prompt below or switch to Term for live terminal output.
+          <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center text-muted">
+            <TerminalSquare className="mb-2.5 h-7 w-7 text-muted" />
+            <p className="text-sm font-medium text-body">Ready for your message</p>
+            <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted">
+              Send a prompt below to get started.
             </p>
           </div>
         ) : (
@@ -1808,7 +1847,7 @@ export function CleanReaderView({
               if (block.type === 'prompt') {
                 return (
                   <div key={idx} className="flex flex-col items-end">
-                    <div className="max-w-[88%] rounded-2xl rounded-br-sm border border-white/[0.08] bg-[#222228] px-3.5 py-2 text-[14.5px] leading-relaxed text-zinc-100 break-words [overflow-wrap:anywhere]">
+                    <div className="user-message max-w-[88%] rounded-2xl rounded-br-sm border border-line bg-reply px-3.5 py-2 text-[14.5px] leading-relaxed text-ink break-words [overflow-wrap:anywhere]">
                       {block.text}
                     </div>
                     {attachedBlockImages && (
@@ -1831,19 +1870,19 @@ export function CleanReaderView({
               if (block.type === 'tool') {
                 const colorClass =
                   block.tone === 'success'
-                    ? 'text-emerald-400'
+                    ? 'text-emerald-800'
                     : block.tone === 'error'
-                      ? 'text-rose-400'
+                      ? 'text-rose-800'
                       : block.tone === 'accent'
-                        ? 'text-violet-400'
-                        : 'text-zinc-400';
+                        ? 'text-violet-800'
+                        : 'text-muted';
                 return (
                   <div key={idx}>
-                    <div className="inline-flex max-w-full items-start gap-2 rounded-xl border border-white/[0.06] bg-[#121217] px-3 py-1.5 text-[13px]">
+                    <div className="inline-flex max-w-full items-start gap-2 rounded-xl border border-line bg-white px-3 py-1.5 text-[13px]">
                       <span className={`mt-0.5 shrink-0 font-mono text-xs ${colorClass}`}>
                         {block.marker}
                       </span>
-                      <p className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] leading-snug text-zinc-300">
+                      <p className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] leading-snug text-body">
                         {block.text}
                       </p>
                     </div>
@@ -1859,18 +1898,18 @@ export function CleanReaderView({
                 const isCopied = copiedBlockIndex === idx;
                 return (
                   <div key={idx}>
-                    <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0e0e13]">
-                      <div className="flex items-center justify-between border-b border-white/[0.06] bg-white/[0.02] px-3 py-1.5">
-                        <span className="font-mono text-[11px] font-medium text-zinc-400">Diff</span>
+                    <div className="overflow-hidden rounded-xl border border-line bg-subtle">
+                      <div className="flex items-center justify-between border-b border-line bg-subtle px-3 py-1.5">
+                        <span className="font-mono text-[11px] font-medium text-muted">Diff</span>
                         <button
                           type="button"
                           onClick={() => void copyBlock(diffText, idx)}
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-200"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-muted hover:bg-zinc-100 hover:text-ink"
                         >
                           {isCopied ? (
                             <>
-                              <Check className="h-3 w-3 text-emerald-400" />
-                              <span className="text-emerald-300">Copied</span>
+                              <Check className="h-3 w-3 text-emerald-800" />
+                              <span className="text-emerald-800">Copied</span>
                             </>
                           ) : (
                             <>
@@ -1926,8 +1965,9 @@ export function CleanReaderView({
               }
               return (
                 <div key={idx} className="min-w-0 px-0.5">
-                  {markdownText.trim() && (
-                    <MarkdownContent content={markdownText} className="text-[1em]" />
+                  {markdownText.trim() && (isAiAgent
+                    ? renderResponse(markdownText)
+                    : <MarkdownContent content={markdownText} className="text-[1em]" />
                   )}
                   {blockLineImages.length > 0 && (
                     <ImageCardRow images={blockLineImages} onOpenImage={onOpenImage} />
@@ -1938,13 +1978,13 @@ export function CleanReaderView({
             )}
 
             {trailingImages.length > 0 && (
-              <div className="mt-1 rounded-2xl border border-white/[0.08] bg-[#101014]/90 p-3">
+              <div className="mt-1 rounded-2xl border border-line bg-white/90 p-3">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
-                    <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <ImageIcon className="h-3.5 w-3.5 text-emerald-800" />
                     <span>Generated Images</span>
                   </div>
-                  <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                  <span className="rounded-md border border-line bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-muted">
                     {trailingImages.length}
                   </span>
                 </div>
@@ -1967,18 +2007,15 @@ export function CleanReaderView({
         )}
       </div>
 
-      {/* Floating Jump to Latest Pill */}
       {showJumpButton && (
-        <div className="pointer-events-none absolute right-0 bottom-3 left-0 flex justify-center">
-          <button
-            type="button"
-            onClick={() => scrollToBottom(true)}
-            className="surface-glass pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-2 text-xs font-medium text-zinc-100 shadow-lg shadow-black/50 transition-all hover:border-white/25 active:scale-95"
-          >
-            <ArrowDown className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Jump to latest</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          aria-label="Jump to latest"
+          onClick={() => scrollToBottom(true)}
+          className="absolute bottom-3 left-1/2 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-white text-ink shadow-sm"
+        >
+          <ArrowDown className="h-4 w-4" />
+        </button>
       )}
     </div>
   );

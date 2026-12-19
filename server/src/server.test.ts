@@ -4798,7 +4798,7 @@ describe('1-tap session creation and folder picker APIs', () => {
       assert.deepEqual(createTabCall.args[0], {
         workspace_id: 'ws-1',
         cwd: 'Q:\\src\\herdr-web',
-        label: 'claude',
+        label: undefined,
         focus: true,
       });
 
@@ -6572,9 +6572,12 @@ describe('dynamic multi-agent discovery (GET /api/agents) and TranscriptAdapter 
           mode: 'tab',
           workspaceId: 'ws-1',
           agentKind: 'opencode',
+          label: 'Manual title',
         }),
       });
       assert.equal(opencodeRes.status, 200);
+      const namedTab = mock.calls.find((c) => c.method === 'createTab');
+      assert.equal((namedTab?.args[0] as TabCreateOptions).label, 'Manual title');
       const opencodeStart = mock.calls.find((c) => c.method === 'startAgent');
       assert.ok(opencodeStart);
       assert.equal((opencodeStart.args[0] as AgentStartOptions).kind, 'opencode');

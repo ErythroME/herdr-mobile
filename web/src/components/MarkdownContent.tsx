@@ -80,35 +80,35 @@ const CALLOUT_STYLES = {
     label: 'Note',
     border: 'border-sky-500/35',
     bg: 'bg-sky-500/[0.08]',
-    title: 'text-sky-300',
+    title: 'text-sky-800',
     Icon: Info,
   },
   TIP: {
     label: 'Tip',
     border: 'border-emerald-500/35',
     bg: 'bg-emerald-500/[0.08]',
-    title: 'text-emerald-300',
+    title: 'text-emerald-800',
     Icon: Lightbulb,
   },
   IMPORTANT: {
     label: 'Important',
     border: 'border-violet-500/35',
     bg: 'bg-violet-500/[0.08]',
-    title: 'text-violet-300',
+    title: 'text-violet-800',
     Icon: AlertCircle,
   },
   WARNING: {
     label: 'Warning',
     border: 'border-amber-500/35',
     bg: 'bg-amber-500/[0.08]',
-    title: 'text-amber-300',
+    title: 'text-amber-800',
     Icon: AlertTriangle,
   },
   CAUTION: {
     label: 'Caution',
     border: 'border-rose-500/35',
     bg: 'bg-rose-500/[0.08]',
-    title: 'text-rose-300',
+    title: 'text-rose-800',
     Icon: Flame,
   },
 } as const;
@@ -207,9 +207,9 @@ function CodeBlockCard({
   const isDiff = lang.toLowerCase() === 'diff' || lang.toLowerCase() === 'patch';
 
   return (
-    <div className="my-2.5 min-w-0 max-w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#0e0e13] shadow-sm">
-      <div className="flex items-center justify-between border-b border-white/[0.06] bg-white/[0.025] px-3 py-1.5">
-        <span className="font-mono text-[11px] font-medium text-zinc-400">
+    <div className="my-2.5 min-w-0 max-w-full overflow-hidden rounded-xl border border-line bg-subtle shadow-sm">
+      <div className="flex items-center justify-between border-b border-line bg-subtle px-3 py-1.5">
+        <span className="font-mono text-[11px] font-medium text-muted">
           {lang || 'code'}
         </span>
         <div className="flex items-center gap-1">
@@ -217,12 +217,12 @@ function CodeBlockCard({
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100 active:scale-95"
+          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-muted transition-colors hover:bg-zinc-100 hover:text-ink active:scale-95"
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-emerald-400" />
-              <span className="text-emerald-300">Copied</span>
+              <Check className="h-3 w-3 text-emerald-800" />
+              <span className="text-emerald-800">Copied</span>
             </>
           ) : (
             <>
@@ -237,13 +237,13 @@ function CodeBlockCard({
       {isDiff ? (
         <div className="w-full max-w-full overflow-x-auto py-2 font-mono text-[12.5px] leading-[1.6]">
           {rawCode.split('\n').map((line, idx) => {
-            let lineClass = 'text-zinc-300';
+            let lineClass = 'text-body';
             if (line.startsWith('@@') || line.startsWith('diff --git')) {
-              lineClass = 'bg-sky-500/10 text-sky-300';
+              lineClass = 'bg-sky-500/10 text-sky-800';
             } else if (line.startsWith('+') && !line.startsWith('+++')) {
-              lineClass = 'bg-emerald-500/12 text-emerald-300';
+              lineClass = 'bg-emerald-500/12 text-emerald-800';
             } else if (line.startsWith('-') && !line.startsWith('---')) {
-              lineClass = 'bg-rose-500/12 text-rose-300';
+              lineClass = 'bg-rose-500/12 text-rose-800';
             }
             return (
               <div key={idx} className={`px-3.5 whitespace-pre ${lineClass}`}>
@@ -253,7 +253,7 @@ function CodeBlockCard({
           })}
         </div>
       ) : (
-        <pre className="w-full max-w-full overflow-x-auto px-3.5 py-3 font-mono text-[12.5px] leading-[1.6] text-zinc-200 whitespace-pre">
+        <pre className="w-full max-w-full overflow-x-auto px-3.5 py-3 font-mono text-[12.5px] leading-[1.6] text-ink whitespace-pre">
           {children}
         </pre>
       )}
@@ -302,7 +302,7 @@ const MARKDOWN_COMPONENTS: Components = {
   code({ node: _node, className, children, ...props }) {
     return (
       <code
-        className={`rounded-md border border-white/[0.08] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[0.87em] text-zinc-100 break-words [overflow-wrap:anywhere]${className ? ` ${className}` : ''}`}
+        className={`rounded-md border border-line bg-subtle px-1.5 py-0.5 font-mono text-[0.87em] text-ink break-words [overflow-wrap:anywhere]${className ? ` ${className}` : ''}`}
         {...props}
       >
         {children}
@@ -312,42 +312,42 @@ const MARKDOWN_COMPONENTS: Components = {
 
   h1({ node: _node, children }) {
     return (
-      <h1 className="mt-4 text-[18px] font-semibold tracking-tight text-zinc-50 first:mt-0">
+      <h1 className="mt-4 text-[18px] font-semibold tracking-tight text-ink first:mt-0">
         {children}
       </h1>
     );
   },
   h2({ node: _node, children }) {
     return (
-      <h2 className="mt-3.5 text-[16px] font-semibold tracking-tight text-zinc-100 first:mt-0">
+      <h2 className="mt-3.5 text-[16px] font-semibold tracking-tight text-ink first:mt-0">
         {children}
       </h2>
     );
   },
   h3({ node: _node, children }) {
     return (
-      <h3 className="mt-3 text-[15px] font-semibold text-zinc-100 first:mt-0">
+      <h3 className="mt-3 text-[15px] font-semibold text-ink first:mt-0">
         {children}
       </h3>
     );
   },
   h4({ node: _node, children }) {
     return (
-      <h4 className="mt-2.5 text-[14px] font-semibold text-zinc-200 first:mt-0">
+      <h4 className="mt-2.5 text-[14px] font-semibold text-ink first:mt-0">
         {children}
       </h4>
     );
   },
   h5({ node: _node, children }) {
     return (
-      <h5 className="mt-2 text-[13.5px] font-semibold text-zinc-300 first:mt-0">
+      <h5 className="mt-2 text-[13.5px] font-semibold text-body first:mt-0">
         {children}
       </h5>
     );
   },
   h6({ node: _node, children }) {
     return (
-      <h6 className="mt-2 text-[13px] font-semibold text-zinc-400 uppercase tracking-wide first:mt-0">
+      <h6 className="mt-2 text-[13px] font-semibold text-muted uppercase tracking-wide first:mt-0">
         {children}
       </h6>
     );
@@ -360,7 +360,7 @@ const MARKDOWN_COMPONENTS: Components = {
   a({ node: _node, href, children, ...props }) {
     if (!href || /^\s*javascript:/i.test(href)) {
       return (
-        <span className="text-zinc-300 underline decoration-zinc-600/60">
+        <span className="text-body underline decoration-muted/60">
           {children}
         </span>
       );
@@ -370,7 +370,7 @@ const MARKDOWN_COMPONENTS: Components = {
         href={href}
         target="_blank"
         rel="noreferrer"
-        className="text-sky-400 underline decoration-sky-400/40 underline-offset-2 break-words transition-colors hover:text-sky-300"
+        className="text-sky-800 underline decoration-sky-400/40 underline-offset-2 break-words transition-colors hover:text-sky-950"
         {...props}
       >
         {children}
@@ -379,19 +379,19 @@ const MARKDOWN_COMPONENTS: Components = {
   },
 
   strong({ node: _node, children }) {
-    return <strong className="font-semibold text-zinc-50">{children}</strong>;
+    return <strong className="font-semibold text-ink">{children}</strong>;
   },
 
   em({ node: _node, children }) {
-    return <em className="italic text-zinc-200">{children}</em>;
+    return <em className="italic text-ink">{children}</em>;
   },
 
   del({ node: _node, children }) {
-    return <del className="text-zinc-400 line-through">{children}</del>;
+    return <del className="text-muted line-through">{children}</del>;
   },
 
   hr({ node: _node }) {
-    return <hr className="my-3 border-white/[0.08]" />;
+    return <hr className="my-3 border-line" />;
   },
 
   blockquote({ node: _node, children }) {
@@ -401,7 +401,7 @@ const MARKDOWN_COMPONENTS: Components = {
       const Icon = style.Icon;
       return (
         <div
-          className={`my-2.5 min-w-0 max-w-full space-y-1.5 rounded-xl border ${style.border} ${style.bg} px-3.5 py-2.5 text-[14px] text-zinc-200`}
+          className={`my-2.5 min-w-0 max-w-full space-y-1.5 rounded-xl border ${style.border} ${style.bg} px-3.5 py-2.5 text-[14px] text-ink`}
         >
           <div className={`flex items-center gap-1.5 text-[12px] font-semibold ${style.title}`}>
             <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -413,7 +413,7 @@ const MARKDOWN_COMPONENTS: Components = {
     }
 
     return (
-      <blockquote className="my-2 min-w-0 space-y-1.5 border-l-2 border-white/20 pl-3.5 text-zinc-400 italic">
+      <blockquote className="my-2 min-w-0 space-y-1.5 border-l-2 border-line pl-3.5 text-muted italic">
         {children}
       </blockquote>
     );
@@ -422,7 +422,7 @@ const MARKDOWN_COMPONENTS: Components = {
   ul({ node: _node, className, children, ...props }) {
     return (
       <ul
-        className={`min-w-0 list-disc space-y-1.5 pl-5 marker:text-zinc-500 ${className ?? ''}`}
+        className={`min-w-0 list-disc space-y-1.5 pl-5 marker:text-muted ${className ?? ''}`}
         {...props}
       >
         {children}
@@ -434,7 +434,7 @@ const MARKDOWN_COMPONENTS: Components = {
     return (
       <ol
         start={start}
-        className={`min-w-0 list-decimal space-y-1.5 pl-5 marker:text-zinc-500 ${className ?? ''}`}
+        className={`min-w-0 list-decimal space-y-1.5 pl-5 marker:text-muted ${className ?? ''}`}
         {...props}
       >
         {children}
@@ -452,29 +452,29 @@ const MARKDOWN_COMPONENTS: Components = {
 
   table({ node: _node, children }) {
     return (
-      <div className="my-2.5 max-w-full overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0e0e13]">
+      <div className="my-2.5 max-w-full overflow-x-auto rounded-xl border border-line bg-subtle">
         <table className="w-full border-collapse text-left text-[13px]">{children}</table>
       </div>
     );
   },
 
   thead({ node: _node, children }) {
-    return <thead className="border-b border-white/[0.08] bg-white/[0.03]">{children}</thead>;
+    return <thead className="border-b border-line bg-subtle">{children}</thead>;
   },
 
   tbody({ node: _node, children }) {
-    return <tbody className="divide-y divide-white/[0.06]">{children}</tbody>;
+    return <tbody className="divide-y divide-line">{children}</tbody>;
   },
 
   tr({ node: _node, children }) {
-    return <tr className="hover:bg-white/[0.02]">{children}</tr>;
+    return <tr className="hover:bg-zinc-100">{children}</tr>;
   },
 
   th({ node: _node, style, children }) {
     return (
       <th
         style={style}
-        className="px-3 py-2 font-semibold whitespace-nowrap text-zinc-200"
+        className="px-3 py-2 font-semibold whitespace-nowrap text-ink"
       >
         {children}
       </th>
@@ -483,7 +483,7 @@ const MARKDOWN_COMPONENTS: Components = {
 
   td({ node: _node, style, children }) {
     return (
-      <td style={style} className="px-3 py-2 text-zinc-300">
+      <td style={style} className="px-3 py-2 text-body">
         {children}
       </td>
     );
@@ -496,7 +496,7 @@ const MARKDOWN_COMPONENTS: Components = {
         src={src}
         alt={alt || ''}
         loading="lazy"
-        className="my-2 max-h-72 max-w-full rounded-xl border border-white/10 bg-[#070709] object-contain"
+        className="my-2 max-h-72 max-w-full rounded-xl border border-line bg-subtle object-contain"
       />
     );
   },
@@ -510,7 +510,7 @@ export const MarkdownContent = memo(function MarkdownContent({
 
   return (
     <div
-      className={`md-content min-w-0 max-w-full space-y-2.5 text-[15px] leading-[1.65] text-zinc-200 break-words [overflow-wrap:anywhere] ${className}`}
+      className={`md-content min-w-0 max-w-full space-y-2.5 text-[15px] leading-[1.65] text-ink break-words [overflow-wrap:anywhere] ${className}`}
     >
       <ReactMarkdown
         remarkPlugins={REMARK_PLUGINS as unknown as ComponentPropsWithoutRef<typeof ReactMarkdown>['remarkPlugins']}

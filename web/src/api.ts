@@ -105,6 +105,11 @@ export const api = {
         body: JSON.stringify({ text, useAgentPrompt, ...(onlyWhenReady ? { onlyWhenReady: true } : {}) }),
       }
     ),
+  answerCodexQuestion: (paneId: string, machine: string, title: string, labels: string[], index: number) =>
+    request<{ ok: boolean }>(withMachine(`/api/pane/${encodeURIComponent(paneId)}/answer`, machine), {
+      method: 'POST',
+      body: JSON.stringify({ title, labels, index }),
+    }),
   sendKeys: (paneId: string, keys: string[], machine?: string) =>
     request<{ ok: boolean }>(withMachine(`/api/pane/${encodeURIComponent(paneId)}/keys`, machine), {
       method: 'POST',

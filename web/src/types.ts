@@ -46,6 +46,7 @@ export interface PaneInfo {
 
 export interface AgentInfo {
   pane_id?: string;
+  terminal_id?: string;
   kind?: string;
   name?: string;
   status?: AgentStatus;

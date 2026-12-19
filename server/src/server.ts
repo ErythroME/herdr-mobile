@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { discoverMachineAgents, isSafeAgentKind } from './agent-catalog.js';
 import { ArchiveManager } from './archive-manager.js';
+import { answerCodexQuestion } from './codex-question.js';
 import { AuthManager } from './auth.js';
 import { discoverAgentCommands } from './command-catalog.js';
 import { HerdrClient, HerdrRpcError, formatHerdrConnectionError } from './herdr-client.js';
@@ -732,6 +733,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     }
     return state;
   }
+
+  const pendingAnswers = new Set<string>();
 
   function touchPaneActivity(machineId: string, paneId: string, ts = Date.now()): void {
     if (!paneId || !(ts > 0 && Number.isFinite(ts))) return;
@@ -2682,11 +2685,11 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           });
           paneId = result.paneId;
         } else {
-          const tabLabel = label || (agentKind && agentKind !== 'shell' ? agentKind : undefined);
+          // Keep unnamed tabs eligible for Herdr's automatic title plugins.
           const result = await client.createTab({
             workspace_id: workspaceIdInput,
             cwd,
-            label: tabLabel,
+            label,
             focus: true,
           });
           tabId = result.tabId;
@@ -2880,6 +2883,36 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           }
           nudgePanePoller(machine.id, paneId);
           sendJson(res, 200, { ok: true, method: result.method });
+          return;
+        }
+
+        if (method === 'POST' && action === 'answer') {
+          const body = await readJsonBody(req);
+          const { title, labels, index } = body;
+          if (typeof title !== 'string' || !title.trim() || !Array.isArray(labels) ||
+              !labels.length || labels.length > 50 || !labels.every((v) => typeof v === 'string' && v.trim()) ||
+              typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= labels.length) {
+            sendJson(res, 400, { error: 'Invalid question or option' });
+            return;
+          }
+          const { machine, client } = await resolveMachineClient(extractRequestedMachineId(url, body));
+          const key = JSON.stringify([machine.id, paneId]);
+          if (pendingAnswers.has(key)) {
+            sendJson(res, 409, { error: 'Another answer is pending' });
+            return;
+          }
+          pendingAnswers.add(key);
+          try {
+            if (!await answerCodexQuestion(client, paneId, title, labels, index)) {
+              sendJson(res, 409, { error: 'Could not confirm the selection in Codex' });
+              return;
+            }
+            touchPaneActivity(machine.id, paneId);
+            nudgePanePoller(machine.id, paneId);
+            sendJson(res, 200, { ok: true });
+          } finally {
+            pendingAnswers.delete(key);
+          }
           return;
         }
 

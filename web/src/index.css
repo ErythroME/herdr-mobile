@@ -2,12 +2,42 @@
 @import "@xterm/xterm/css/xterm.css";
 @import "katex/dist/katex.min.css";
 
+@theme {
+  --color-canvas: #fafaf8;
+  --color-subtle: #f0f2f1;
+  --color-line: #dfe3e1;
+  --color-ink: #202428;
+  --color-body: #42494e;
+  --color-muted: #5d666b;
+  --color-accent: #126952;
+  --color-reply: #e5f1eb;
+}
+
+@layer components {
+  .session-setup > summary {
+    @apply flex min-h-14 cursor-pointer list-none items-center gap-3 py-3 text-sm text-body;
+  }
+
+  .session-setup > summary::-webkit-details-marker { display: none; }
+  .session-setup > summary > svg { @apply h-4 w-4 shrink-0 text-muted; }
+  .session-setup[open] > summary > svg { transform: rotate(180deg); }
+  .session-setup[open] { padding-bottom: 1rem; }
+
+  .agent-choice {
+    @apply flex min-w-0 gap-1 rounded-xl border border-line bg-white px-3 py-2.5 text-left text-body hover:bg-subtle;
+  }
+
+  .agent-choice[aria-pressed="true"] {
+    @apply border-accent bg-reply text-accent;
+  }
+}
+
 @layer base {
   :root {
-    color-scheme: dark;
+    color-scheme: light;
     --app-height: 100dvh;
     --vv-top: 0px;
-    --safe-top: env(safe-area-inset-top, 0px);
+    /* Standalone iOS can already position the viewport below the status bar. */
     --safe-top-effective: env(safe-area-inset-top, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
@@ -22,9 +52,9 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background-color: #09090b;
-    color: #f4f4f5;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overscroll-behavior: none;
@@ -64,7 +94,7 @@
 }
 
 .pt-safe {
-  padding-top: var(--safe-top-effective, env(safe-area-inset-top, 0px));
+  padding-top: var(--safe-top-effective);
 }
 
 .pb-safe {
@@ -80,27 +110,27 @@
 }
 
 .surface-card {
-  background-color: #111114;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #fff;
+  border: 1px solid var(--color-line);
 }
 
 .surface-glass {
-  background-color: rgba(17, 17, 20, 0.86);
+  background-color: rgb(255 255 255 / 94%);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
 }
 
 /* Native iOS-style translucent frosted navigation bar that blends into status bar */
 .ios-glass-header {
-  background-color: rgba(9, 9, 11, 0.90);
+  background-color: rgb(250 250 248 / 96%);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
 }
 
-/* Subtle dark scrollbars */
+/* Scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-color: rgba(32, 36, 40, 0.14) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -113,12 +143,12 @@
 }
 
 *::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: rgba(32, 36, 40, 0.14);
   border-radius: 9999px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(255, 255, 255, 0.24);
+  background-color: rgba(32, 36, 40, 0.24);
 }
 
 .no-scrollbar {
@@ -140,7 +170,7 @@
 }
 
 .xterm-viewport {
-  background-color: #09090b !important;
+  background-color: var(--color-canvas) !important;
   overscroll-behavior: contain;
 }
 
@@ -149,43 +179,43 @@
 }
 
 .xterm-viewport::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.15);
+  background-color: rgba(32, 36, 40, 0.15);
   border-radius: 9999px;
 }
 
-/* GitHub Dark syntax highlighting for rehype-highlight code blocks */
+/* Light syntax highlighting for rehype-highlight code blocks */
 .hljs {
-  color: #e4e4e7;
+  color: var(--color-ink);
   background: transparent;
 }
 .hljs-comment,
 .hljs-quote {
-  color: #71717a;
+  color: #62686b;
   font-style: italic;
 }
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-subst,
 .hljs-template-tag {
-  color: #f472b6;
+  color: #87366b;
 }
 .hljs-built_in,
 .hljs-type,
 .hljs-class .hljs-title,
 .hljs-title.class_,
 .hljs-title.class_.inherited__ {
-  color: #fbbf24;
+  color: #834908;
 }
 .hljs-title,
 .hljs-title.function_,
 .hljs-section {
-  color: #c084fc;
+  color: #663aa1;
 }
 .hljs-string,
 .hljs-regexp,
 .hljs-meta .hljs-string,
 .hljs-attribute {
-  color: #34d399;
+  color: #146341;
 }
 .hljs-number,
 .hljs-literal,
@@ -193,7 +223,7 @@
 .hljs-template-variable,
 .hljs-tag .hljs-attr,
 .hljs-attr {
-  color: #7dd3fc;
+  color: #145583;
 }
 .hljs-symbol,
 .hljs-bullet,
@@ -201,22 +231,22 @@
 .hljs-meta,
 .hljs-selector-id,
 .hljs-selector-class {
-  color: #60a5fa;
+  color: #205daa;
 }
 .hljs-tag,
 .hljs-name {
-  color: #4ade80;
+  color: #0c653d;
 }
 .hljs-params,
 .hljs-property {
-  color: #e4e4e7;
+  color: var(--color-ink);
 }
 .hljs-addition {
-  color: #86efac;
+  color: #14532d;
   background-color: rgba(16, 185, 129, 0.14);
 }
 .hljs-deletion {
-  color: #fda4af;
+  color: #9f1239;
   background-color: rgba(244, 63, 94, 0.14);
 }
 .hljs-emphasis {
@@ -251,4 +281,70 @@
   flex-shrink: 0;
   accent-color: #10b981;
   border-radius: 0.25rem;
+}
+
+.app-shell :focus-visible:not(textarea, input) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.session-row[data-activity] {
+  padding: 12px 4px;
+  gap: 3px;
+  border: 0;
+  border-bottom: 1px solid var(--color-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: background .12s;
+}
+.session-row[data-activity]:active { background: var(--color-subtle); transform: none; }
+.session-row[data-activity] .session-heading { align-items: center; }
+.session-row[data-activity] .session-heading button { min-height: 40px; color: var(--color-accent); }
+.session-row[data-activity="blocked"] { order: -1; --session-ink: #b33435; }
+.session-row[data-activity="working"] { --session-ink: #896300; }
+.session-row[data-activity="done"] { --session-ink: #087341; }
+.session-row[data-activity="fresh"] { --session-ink: #34704c; }
+.session-row[data-activity="idle"] { --session-ink: #805631; }
+.session-row[data-activity="stale"] { --session-ink: #69696d; }
+.session-row[data-activity] .session-heading h3 { font-size: 16px; color: var(--session-ink, var(--color-ink)); }
+.session-row[data-activity="stale"] .session-heading h3 { font-weight: 500; }
+
+@media (width < 48rem), (pointer: coarse) {
+  .app-shell {
+    padding-inline: var(--safe-left) var(--safe-right);
+  }
+  .inbox-header {
+    background: var(--color-canvas);
+    padding-inline: 18px;
+    padding-bottom: 0;
+  }
+
+  .inbox-tools { height: 60px; }
+  .inbox-tools img { display: none; }
+  .inbox-tools h1 { font-size: 22px; letter-spacing: -.6px; }
+  .inbox-tools button {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    border-radius: 0;
+  }
+
+  .inbox-tools button { width: 40px; height: 44px; color: var(--color-body); }
+  .inbox-tools button[aria-pressed="true"], .inbox-tools button:last-child { color: var(--color-accent); }
+  .inbox-tools button svg { width: 20px; height: 20px; }
+  .session-actions > button { padding: 8px 0; background: transparent; border: none; border-radius: 0; }
+  .session-actions > button > div:first-child { background: none; color: #394340; }
+  .session-actions > button p:first-child { font-size: 16px; font-weight: 500; }
+
+  .user-message {
+    background: var(--color-reply);
+    color: #153d30;
+    border: none;
+    border-radius: 18px 18px 5px 18px;
+    font-size: 16px;
+  }
+  .reply-box { border-radius: 18px; background: #fff; box-shadow: none; }
+  .reply-tools button { min-height: 38px; min-width: 36px; }
+  .reply-box textarea::placeholder { color: var(--color-muted); }
 }

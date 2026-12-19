@@ -558,16 +558,11 @@ export function useHerdrSocket(
   const sendPrompt = useCallback(
     async (paneId: string, text: string, useAgentPrompt?: boolean, onlyWhenReady?: boolean) => {
       const mid = activeMachineIdRef.current;
-      if (onlyWhenReady) {
-        // Awaited over HTTP, so a refusal (agent busy or waiting for an answer) reaches the caller.
-        await api.sendPrompt(paneId, text, useAgentPrompt, mid, true);
-        return;
-      }
-      if (!sendRaw({ type: 'pane_prompt', machineId: mid, paneId, text, useAgentPrompt })) {
-        await api.sendPrompt(paneId, text, useAgentPrompt, mid);
-      }
+      // WebSocket.send only queues the frame. The HTTP response confirms Herdr accepted it.
+      const result = await api.sendPrompt(paneId, text, useAgentPrompt, mid, onlyWhenReady);
+      if (result?.ok !== true) throw new Error('Send not confirmed');
     },
-    [sendRaw]
+    []
   );
 
   return {

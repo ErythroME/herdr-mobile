@@ -85,31 +85,31 @@ export function ImageLightbox({
       aria-modal="true"
       aria-label={activeImage.name}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex flex-col bg-black/92 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex flex-col bg-canvas backdrop-blur-md"
     >
       {/* Top Bar */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="pt-safe flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-black/50 px-3 py-2.5 sm:px-5"
+        className="pt-safe flex shrink-0 items-center justify-between gap-3 border-b border-line bg-white/95 px-3 py-2.5 sm:px-5"
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h3 className="truncate text-sm font-semibold text-zinc-100">
+            <h3 className="truncate text-sm font-semibold text-ink">
               {activeImage.name}
             </h3>
             {sizeLabel && (
-              <span className="shrink-0 rounded-md border border-white/10 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+              <span className="shrink-0 rounded-md border border-line bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-body">
                 {sizeLabel}
               </span>
             )}
             {hasMultiple && (
-              <span className="shrink-0 font-mono text-[11px] text-zinc-400">
+              <span className="shrink-0 font-mono text-[11px] text-muted">
                 {activeIndex + 1} / {images.length}
               </span>
             )}
           </div>
           {activeImage.subtitle && (
-            <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500">
+            <p className="mt-0.5 truncate font-mono text-[11px] text-muted">
               {activeImage.subtitle}
             </p>
           )}
@@ -120,17 +120,17 @@ export function ImageLightbox({
             <button
               type="button"
               onClick={() => void handleCopyPath()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.12] active:scale-95"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:bg-zinc-100 active:scale-95"
               title="Copy local path"
             >
               {copiedPath ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  <span className="hidden text-emerald-300 sm:inline">Copied</span>
+                  <Check className="h-3.5 w-3.5 text-emerald-800" />
+                  <span className="hidden text-emerald-800 sm:inline">Copied</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5 text-zinc-300" />
+                  <Copy className="h-3.5 w-3.5 text-body" />
                   <span className="hidden sm:inline">Copy Path</span>
                 </>
               )}
@@ -142,13 +142,13 @@ export function ImageLightbox({
             download={activeImage.name}
             target={activeImage.kind === 'remote' ? '_blank' : undefined}
             rel={activeImage.kind === 'remote' ? 'noreferrer' : undefined}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.12] active:scale-95"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:bg-zinc-100 active:scale-95"
             title={activeImage.kind === 'remote' ? 'Open / Download image' : 'Download image'}
           >
             {activeImage.kind === 'remote' ? (
-              <ExternalLink className="h-3.5 w-3.5 text-zinc-300" />
+              <ExternalLink className="h-3.5 w-3.5 text-body" />
             ) : (
-              <Download className="h-3.5 w-3.5 text-zinc-300" />
+              <Download className="h-3.5 w-3.5 text-body" />
             )}
             <span className="hidden sm:inline">
               {activeImage.kind === 'remote' ? 'Open' : 'Download'}
@@ -159,7 +159,7 @@ export function ImageLightbox({
             type="button"
             onClick={onClose}
             aria-label="Close lightbox"
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/12 bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.15] active:scale-95"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-subtle text-ink transition-colors hover:bg-zinc-100 active:scale-95"
           >
             <X className="h-4 w-4" />
           </button>
@@ -176,7 +176,7 @@ export function ImageLightbox({
               goPrev();
             }}
             aria-label="Previous image"
-            className="absolute left-3 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/65 text-zinc-100 backdrop-blur-md transition-all hover:bg-white/15 active:scale-95 sm:left-5"
+            className="absolute left-3 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white/95 text-ink backdrop-blur-md transition-all hover:bg-zinc-100 active:scale-95 sm:left-5"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -186,7 +186,7 @@ export function ImageLightbox({
           src={activeImage.src}
           alt={activeImage.name}
           onClick={(e) => e.stopPropagation()}
-          className="max-h-[82dvh] max-w-[94vw] rounded-lg object-contain shadow-2xl shadow-black/80 select-none"
+          className="max-h-[82dvh] max-w-[94vw] rounded-lg object-contain shadow-lg select-none"
         />
 
         {hasMultiple && (
@@ -197,7 +197,7 @@ export function ImageLightbox({
               goNext();
             }}
             aria-label="Next image"
-            className="absolute right-3 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/65 text-zinc-100 backdrop-blur-md transition-all hover:bg-white/15 active:scale-95 sm:right-5"
+            className="absolute right-3 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white/95 text-ink backdrop-blur-md transition-all hover:bg-zinc-100 active:scale-95 sm:right-5"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
@@ -208,7 +208,7 @@ export function ImageLightbox({
       {hasMultiple && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="pb-safe flex shrink-0 justify-center border-t border-white/[0.08] bg-black/60 px-3 py-2.5"
+          className="pb-safe flex shrink-0 justify-center border-t border-line bg-white/95 px-3 py-2.5"
         >
           <div className="no-scrollbar flex max-w-full items-center gap-2 overflow-x-auto">
             {images.map((img, idx) => {
@@ -222,13 +222,13 @@ export function ImageLightbox({
                   className={`relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border transition-all ${
                     selected
                       ? 'scale-105 border-emerald-400 ring-2 ring-emerald-400/35'
-                      : 'border-white/15 opacity-60 hover:opacity-100'
+                      : 'border-line opacity-60 hover:opacity-100'
                   }`}
                 >
                   <img
                     src={img.src}
                     alt={img.name}
-                    className="h-full w-full bg-zinc-950 object-cover"
+                    className="h-full w-full bg-subtle object-cover"
                   />
                 </button>
               );

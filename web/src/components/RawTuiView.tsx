@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { RefreshCw, Server, Terminal as TerminalIcon } from 'lucide-react';
+import { terminalTheme } from '../utils/terminalTheme';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -16,6 +17,7 @@ export type TuiMode = 'pane' | 'herdr' | 'shell';
 
 interface RawTuiViewProps {
   fontSize: number;
+  wide: boolean;
   ptyAvailable: boolean;
   machineId: string;
   machineLabel: string;
@@ -27,7 +29,6 @@ interface RawTuiViewProps {
 }
 
 type PtyStatus = 'connecting' | 'connected' | 'exited' | 'error';
-type TuiLayoutMode = 'fit' | 'wide';
 
 const WIDE_COLS = 110;
 const LINE_HEIGHT = 1.18;
@@ -39,36 +40,8 @@ const MODE_BUTTONS: { mode: TuiMode; label: string; title: string }[] = [
   { mode: 'shell', label: 'Shell', title: 'A new shell on your computer' },
 ];
 
-const TUI_THEME = {
-  background: '#09090b',
-  foreground: '#e4e4e7',
-  cursor: '#10b981',
-  cursorAccent: '#09090b',
-  selectionBackground: 'rgba(16, 185, 129, 0.28)',
-  black: '#18181b',
-  red: '#f87171',
-  green: '#34d399',
-  yellow: '#fbbf24',
-  blue: '#60a5fa',
-  magenta: '#c084fc',
-  cyan: '#22d3ee',
-  white: '#e4e4e7',
-  brightBlack: '#52525b',
-  brightRed: '#fca5a5',
-  brightGreen: '#6ee7b7',
-  brightYellow: '#fcd34d',
-  brightBlue: '#93c5fd',
-  brightMagenta: '#d8b4fe',
-  brightCyan: '#67e8f9',
-  brightWhite: '#fafafa',
-};
-
-function isMobileViewport(): boolean {
-  return typeof window !== 'undefined' && window.innerWidth < 640;
-}
-
 export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function RawTuiView(
-  { fontSize, ptyAvailable, machineId, machineLabel, mode, onModeChange, paneId, onMobileTap },
+  { fontSize, wide, ptyAvailable, machineId, machineLabel, mode, onModeChange, paneId, onMobileTap },
   ref
 ) {
   const sessionPaneId = paneId?.trim() || null;
@@ -78,12 +51,6 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
   const [status, setStatus] = useState<PtyStatus>('connecting');
   const [statusDetail, setStatusDetail] = useState<string>('');
   const [reconnectSeq, setReconnectSeq] = useState(0);
-  const [tuiFontSize, setTuiFontSize] = useState<number>(() =>
-    isMobileViewport() ? 10 : fontSize
-  );
-  const [layoutMode, setLayoutMode] = useState<TuiLayoutMode>(() =>
-    isMobileViewport() ? 'wide' : 'fit'
-  );
   const [measured, setMeasured] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -95,8 +62,8 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
   const touchLastYRef = useRef<number | null>(null);
   const scrollPxRef = useRef(0);
   const dimsRef = useRef<{ cols: number; rows: number }>({ cols: 110, rows: 30 });
-  const layoutModeRef = useRef<TuiLayoutMode>(layoutMode);
-  layoutModeRef.current = layoutMode;
+  const wideRef = useRef(wide);
+  wideRef.current = wide;
 
   const sendWs = useCallback((msg: PtyClientMessage): boolean => {
     const ws = wsRef.current;
@@ -122,14 +89,14 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
   // Positive px shows newer lines.
   const scrollPaneBy = useCallback(
     (px: number) => {
-      const rowPx = Math.max(6, tuiFontSize * LINE_HEIGHT);
+      const rowPx = Math.max(6, fontSize * LINE_HEIGHT);
       scrollPxRef.current += px;
       const lines = Math.trunc(scrollPxRef.current / rowPx);
       if (lines === 0) return;
       scrollPxRef.current -= lines * rowPx;
       sendWs({ type: 'scroll', direction: lines < 0 ? 'up' : 'down', lines: Math.abs(lines) });
     },
-    [sendWs, tuiFontSize]
+    [sendWs, fontSize]
   );
 
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
@@ -187,15 +154,6 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
     touchLastYRef.current = null;
   }, []);
 
-  // Sync desktop font size updates from header menu (preserve mobile custom default unless changed)
-  const prevPropFontRef = useRef(fontSize);
-  useEffect(() => {
-    if (prevPropFontRef.current !== fontSize) {
-      prevPropFontRef.current = fontSize;
-      setTuiFontSize(fontSize);
-    }
-  }, [fontSize]);
-
   const syncTerminalSize = useCallback(() => {
     const container = containerRef.current;
     const term = termRef.current;
@@ -207,7 +165,7 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
       const proposed = fitAddon.proposeDimensions();
       if (!proposed || proposed.cols < 20 || proposed.rows < 8) {
         fitAddon.fit();
-      } else if (layoutModeRef.current === 'wide') {
+      } else if (wideRef.current) {
         const cols = Math.max(WIDE_COLS, proposed.cols);
         term.resize(cols, proposed.rows);
       } else {
@@ -230,9 +188,10 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
     if (!container || !canConnect) return;
 
     const term = new Terminal({
-      theme: TUI_THEME,
+      theme: terminalTheme,
+      minimumContrastRatio: 4.5,
       fontFamily: '"JetBrains Mono", "SF Mono", "Cascadia Code", Menlo, Consolas, monospace',
-      fontSize: tuiFontSize,
+      fontSize,
       lineHeight: LINE_HEIGHT,
       cursorBlink: true,
       scrollback: 3000,
@@ -285,18 +244,18 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canConnect, sendWs, syncTerminalSize]);
 
-  // Update font size & Fit/Wide layout without reconnecting PTY
+  // Update font size and width without reconnecting PTY
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
-    term.options.fontSize = tuiFontSize;
+    term.options.fontSize = fontSize;
     const rafId = requestAnimationFrame(() => {
       if (syncTerminalSize()) {
         setMeasured(true);
       }
     });
     return () => cancelAnimationFrame(rafId);
-  }, [tuiFontSize, layoutMode, syncTerminalSize]);
+  }, [fontSize, wide, syncTerminalSize]);
 
   // While a session is open here, herdr sizes that pane for this screen. Let it go whenever
   // the view is off screen (back to the session list, page hidden, screen locked) so the
@@ -429,14 +388,14 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
       if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       e.preventDefault();
       e.stopPropagation();
-      const rowPx = Math.max(6, tuiFontSize * LINE_HEIGHT);
+      const rowPx = Math.max(6, fontSize * LINE_HEIGHT);
       // About 3 lines per mouse-wheel notch (~100px).
       const px = e.deltaMode === 0 ? e.deltaY * 0.03 * rowPx : e.deltaY * rowPx;
       scrollPaneBy(px);
     };
     el.addEventListener('wheel', onWheel, { capture: true, passive: false });
     return () => el.removeEventListener('wheel', onWheel, { capture: true });
-  }, [cmdMode, canConnect, scrollPaneBy, tuiFontSize]);
+  }, [cmdMode, canConnect, scrollPaneBy, fontSize]);
 
   const statusDot =
     status === 'connected'
@@ -454,14 +413,14 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
           ? 'Exited'
           : 'Unavailable';
 
-  const wideWidthPx = Math.ceil(WIDE_COLS * tuiFontSize * 0.64) + 24;
+  const wideWidthPx = Math.ceil(WIDE_COLS * fontSize * 0.64) + 24;
 
   return (
-    <div ref={rootRef} className="flex h-full w-full flex-col overflow-hidden bg-[#09090b]">
+    <div ref={rootRef} className="flex h-full w-full flex-col overflow-hidden bg-canvas">
       {/* Compact PTY Toolbar */}
-      <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.07] bg-[#0d0d11] px-2.5 py-1.5 sm:px-3">
+      <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-line bg-subtle px-2.5 py-1.5 sm:px-3">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="inline-flex shrink-0 rounded-lg border border-white/[0.08] bg-[#141418] p-0.5 text-[11px]">
+          <div className="inline-flex shrink-0 rounded-lg border border-line bg-white p-0.5 text-[11px]">
             {MODE_BUTTONS.filter((b) => b.mode !== 'pane' || sessionPaneId).map((b) => (
               <button
                 key={b.mode}
@@ -471,8 +430,8 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
                 onClick={() => onModeChange(b.mode)}
                 className={`rounded-md px-2 py-1 font-medium transition-colors sm:px-2.5 ${
                   cmdMode === b.mode
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-accent text-white'
+                    : 'text-muted hover:text-ink'
                 }`}
               >
                 {b.label}
@@ -481,81 +440,30 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
           </div>
 
           {machineId !== 'local' && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-200">
-              <Server className="h-3 w-3 text-sky-300" />
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-800">
+              <Server className="h-3 w-3 text-sky-800" />
               <span className="max-w-[140px] truncate">
-                {machineLabel} · {cmdMode === 'shell' ? 'Shell' : 'Herdr TUI'}
+                {machineLabel} / {cmdMode === 'shell' ? 'Shell' : 'Herdr TUI'}
               </span>
             </span>
           )}
 
-          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-400">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
             <span className={`h-2 w-2 shrink-0 rounded-full ${statusDot}`} title={statusText} />
             <span className="hidden truncate sm:inline">
               {statusText}
-              {statusDetail ? ` · ${statusDetail}` : ''}
+              {statusDetail ? ` / ${statusDetail}` : ''}
             </span>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {/* Font size controls */}
-          <div className="inline-flex items-center rounded-lg border border-white/[0.08] bg-[#141418] p-0.5">
-            <button
-              type="button"
-              onClick={() => setTuiFontSize((s) => Math.max(8, s - 1))}
-              disabled={tuiFontSize <= 8}
-              aria-label="Decrease TUI font size"
-              className="rounded-md px-1.5 py-1 font-mono text-[11px] font-semibold text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white active:scale-95 disabled:opacity-35"
-            >
-              A-
-            </button>
-            <span className="min-w-[20px] text-center font-mono text-[10px] text-zinc-500">
-              {tuiFontSize}
-            </span>
-            <button
-              type="button"
-              onClick={() => setTuiFontSize((s) => Math.min(18, s + 1))}
-              disabled={tuiFontSize >= 18}
-              aria-label="Increase TUI font size"
-              className="rounded-md px-1.5 py-1 font-mono text-[11px] font-semibold text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white active:scale-95 disabled:opacity-35"
-            >
-              A+
-            </button>
-          </div>
-
-          {/* Mobile Fit / Wide (110 cols) toggle */}
-          <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#141418] p-0.5 text-[11px] md:hidden">
-            <button
-              type="button"
-              onClick={() => setLayoutMode('fit')}
-              className={`rounded-md px-2 py-1 font-medium transition-colors ${
-                layoutMode === 'fit'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Fit
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayoutMode('wide')}
-              className={`rounded-md px-2 py-1 font-medium transition-colors ${
-                layoutMode === 'wide'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Wide
-            </button>
-          </div>
-
           <button
             type="button"
             onClick={() => setReconnectSeq((n) => n + 1)}
             aria-label="Reconnect PTY"
             title="Reconnect"
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/[0.08] bg-[#141418] px-2 py-1.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-white/20 hover:text-white active:scale-95 sm:px-2.5"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-white px-2 py-1.5 text-[11px] font-medium text-body transition-colors hover:border-zinc-300 hover:text-ink active:scale-95 sm:px-2.5"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Reconnect</span>
@@ -565,17 +473,17 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
 
       {/* Terminal Viewport */}
       {!canConnect ? (
-        <div className="flex flex-1 flex-col items-center justify-center px-6 text-center text-zinc-400">
-          <TerminalIcon className="mb-3 h-8 w-8 text-zinc-600" />
-          <p className="text-sm font-medium text-zinc-200">Raw PTY mode is not available</p>
-          <p className="mt-1 max-w-xs text-xs text-zinc-500">
-            The backend reported ConPTY is unavailable. Use Chat or Term mode to interact with Herdr panes.
+        <div className="flex flex-1 flex-col items-center justify-center px-6 text-center text-muted">
+          <TerminalIcon className="mb-3 h-8 w-8 text-muted" />
+          <p className="text-sm font-medium text-ink">Raw PTY mode is not available</p>
+          <p className="mt-1 max-w-xs text-xs text-muted">
+            The backend reported ConPTY is unavailable. Use Chat or Terminal to interact with Herdr panes.
           </p>
         </div>
       ) : (
         <div
           className={`min-h-0 flex-1 overflow-y-hidden ${
-            layoutMode === 'wide' ? 'overflow-x-auto' : 'overflow-x-hidden'
+            wide ? 'overflow-x-auto' : 'overflow-x-hidden'
           }`}
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
@@ -586,7 +494,7 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
             ref={containerRef}
             className="h-full"
             style={
-              layoutMode === 'wide'
+              wide
                 ? { width: `${wideWidthPx}px`, minWidth: '100%' }
                 : { width: '100%' }
             }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, Image as ImageIcon, X } from 'lucide-react';
+import { terminalTheme } from '../utils/terminalTheme';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -10,6 +11,7 @@ interface PaneTerminalViewProps {
   ansi: string;
   revision: number;
   fontSize: number;
+  wide: boolean;
   detectedImages?: DetectedImage[];
   onOpenImage?: (img: DetectedImage) => void;
   onSendKeys: (keys: string[]) => void;
@@ -17,33 +19,8 @@ interface PaneTerminalViewProps {
   onMobileTap?: () => void;
 }
 
-type TermLayoutMode = 'fit' | 'wide';
 
 const WIDE_COLS = 100;
-
-const TERMINAL_THEME = {
-  background: '#09090b',
-  foreground: '#e4e4e7',
-  cursor: '#10b981',
-  cursorAccent: '#09090b',
-  selectionBackground: 'rgba(16, 185, 129, 0.28)',
-  black: '#18181b',
-  red: '#f87171',
-  green: '#34d399',
-  yellow: '#fbbf24',
-  blue: '#60a5fa',
-  magenta: '#c084fc',
-  cyan: '#22d3ee',
-  white: '#e4e4e7',
-  brightBlack: '#52525b',
-  brightRed: '#fca5a5',
-  brightGreen: '#6ee7b7',
-  brightYellow: '#fcd34d',
-  brightBlue: '#93c5fd',
-  brightMagenta: '#d8b4fe',
-  brightCyan: '#67e8f9',
-  brightWhite: '#fafafa',
-};
 
 function mapTerminalInput(data: string): { kind: 'keys'; keys: string[] } | { kind: 'text'; text: string } | null {
   if (!data) return null;
@@ -92,6 +69,7 @@ export function PaneTerminalView({
   ansi,
   revision,
   fontSize,
+  wide,
   detectedImages = [],
   onOpenImage,
   onSendKeys,
@@ -103,35 +81,22 @@ export function PaneTerminalView({
   const fitRef = useRef<FitAddon | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [trayOpen, setTrayOpen] = useState(false);
-  const [localFontSize, setLocalFontSize] = useState<number>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 640 ? Math.min(fontSize, 11) : fontSize
-  );
-  const [layoutMode, setLayoutMode] = useState<TermLayoutMode>('fit');
 
   const lastRenderedRef = useRef<{
     paneId: string;
     revision: number;
     ansi: string;
-    layoutMode: TermLayoutMode;
+    wide: boolean;
     fontSize: number;
   }>({
     paneId: '',
     revision: -1,
     ansi: '',
-    layoutMode: 'fit',
+    wide: false,
     fontSize: 0,
   });
   const callbacksRef = useRef({ onSendKeys, onSendText });
   callbacksRef.current = { onSendKeys, onSendText };
-
-  // Sync if user changes global font size from desktop/menu
-  const prevPropFontRef = useRef(fontSize);
-  useEffect(() => {
-    if (prevPropFontRef.current !== fontSize) {
-      prevPropFontRef.current = fontSize;
-      setLocalFontSize(fontSize);
-    }
-  }, [fontSize]);
 
   useEffect(() => {
     setTrayOpen(false);
@@ -158,9 +123,10 @@ export function PaneTerminalView({
     if (!container) return;
 
     const term = new Terminal({
-      theme: TERMINAL_THEME,
+      theme: terminalTheme,
+      minimumContrastRatio: 4.5,
       fontFamily: '"JetBrains Mono", "SF Mono", "Cascadia Code", Menlo, Consolas, monospace',
-      fontSize: localFontSize,
+      fontSize,
       lineHeight: 1.25,
       cursorBlink: true,
       scrollback: 2000,
@@ -214,7 +180,7 @@ export function PaneTerminalView({
         paneId: '',
         revision: -1,
         ansi: '',
-        layoutMode: 'fit',
+        wide: false,
         fontSize: 0,
       };
     };
@@ -225,12 +191,12 @@ export function PaneTerminalView({
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
-    term.options.fontSize = localFontSize;
+    term.options.fontSize = fontSize;
     const rafId = requestAnimationFrame(() => {
       doFit();
     });
     return () => cancelAnimationFrame(rafId);
-  }, [localFontSize, layoutMode, doFit]);
+  }, [fontSize, wide, doFit]);
 
   // Write ANSI snapshot cleanly without flicker
   useEffect(() => {
@@ -242,8 +208,8 @@ export function PaneTerminalView({
       prev.paneId === paneId &&
       prev.revision === revision &&
       prev.ansi === ansi &&
-      prev.layoutMode === layoutMode &&
-      prev.fontSize === localFontSize
+      prev.wide === wide &&
+      prev.fontSize === fontSize
     ) {
       return;
     }
@@ -264,11 +230,11 @@ export function PaneTerminalView({
         }
       });
 
-      lastRenderedRef.current = { paneId, revision, ansi, layoutMode, fontSize: localFontSize };
+      lastRenderedRef.current = { paneId, revision, ansi, wide, fontSize };
     };
 
     // If layout or font size just changed, wait one animation frame for ResizeObserver/fit
-    if (prev.layoutMode !== layoutMode || prev.fontSize !== localFontSize) {
+    if (prev.wide !== wide || prev.fontSize !== fontSize) {
       const rafId = requestAnimationFrame(() => {
         doFit();
         runWrite();
@@ -277,7 +243,7 @@ export function PaneTerminalView({
     }
 
     runWrite();
-  }, [paneId, ansi, revision, layoutMode, localFontSize, doFit]);
+  }, [paneId, ansi, revision, wide, fontSize, doFit]);
 
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length === 1) {
@@ -316,14 +282,14 @@ export function PaneTerminalView({
   }, []);
 
   const latestImage = detectedImages.length > 0 ? detectedImages[detectedImages.length - 1] : null;
-  const wideWidthPx = Math.ceil(WIDE_COLS * localFontSize * 0.64) + 24;
+  const wideWidthPx = Math.ceil(WIDE_COLS * fontSize * 0.64) + 24;
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#09090b]">
+    <div className="relative h-full w-full overflow-hidden bg-canvas">
       {/* Terminal Scroll Wrapper (horizontal touch scroll when Wide mode is active) */}
       <div
         className={`h-full w-full overflow-y-hidden ${
-          layoutMode === 'wide' ? 'overflow-x-auto' : 'overflow-x-hidden'
+          wide ? 'overflow-x-auto' : 'overflow-x-hidden'
         }`}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
@@ -333,67 +299,14 @@ export function PaneTerminalView({
           ref={containerRef}
           className="h-full"
           style={
-            layoutMode === 'wide'
+            wide
               ? { width: `${wideWidthPx}px`, minWidth: '100%' }
               : { width: '100%' }
           }
         />
       </div>
 
-      {/* Top-right floating controls stack (Mobile A-/A+ + Fit/Wide, plus images pill if present) */}
       <div className="pointer-events-none absolute top-2.5 right-2.5 z-20 flex max-w-[calc(100%-1.25rem)] flex-col items-end gap-2">
-        {/* Compact Mobile Terminal Controls (< 640px) */}
-        <div className="surface-glass pointer-events-auto flex items-center gap-1 rounded-full border border-white/15 px-1.5 py-1 shadow-lg shadow-black/60 sm:hidden">
-          <button
-            type="button"
-            onClick={() => setLocalFontSize((s) => Math.max(9, s - 1))}
-            disabled={localFontSize <= 9}
-            aria-label="Decrease terminal font size"
-            className="flex h-7 items-center justify-center rounded-full px-2 font-mono text-[11px] font-semibold text-zinc-200 transition-colors hover:bg-white/10 active:scale-95 disabled:opacity-35"
-          >
-            A-
-          </button>
-          <span className="min-w-[18px] text-center font-mono text-[10px] text-zinc-400">
-            {localFontSize}
-          </span>
-          <button
-            type="button"
-            onClick={() => setLocalFontSize((s) => Math.min(18, s + 1))}
-            disabled={localFontSize >= 18}
-            aria-label="Increase terminal font size"
-            className="flex h-7 items-center justify-center rounded-full px-2 font-mono text-[11px] font-semibold text-zinc-200 transition-colors hover:bg-white/10 active:scale-95 disabled:opacity-35"
-          >
-            A+
-          </button>
-
-          <span className="mx-0.5 h-3.5 w-px bg-white/15" />
-
-          <div className="inline-flex rounded-full bg-white/[0.06] p-0.5 text-[10.5px] font-semibold">
-            <button
-              type="button"
-              onClick={() => setLayoutMode('fit')}
-              className={`rounded-full px-2 py-0.5 transition-colors ${
-                layoutMode === 'fit'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Fit
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayoutMode('wide')}
-              className={`rounded-full px-2 py-0.5 transition-colors ${
-                layoutMode === 'wide'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Wide
-            </button>
-          </div>
-        </div>
-
         {/* Detected Images Pill */}
         {detectedImages.length > 0 && latestImage && (
           <>
@@ -406,22 +319,22 @@ export function PaneTerminalView({
                   setTrayOpen((v) => !v);
                 }
               }}
-              className="surface-glass pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/15 py-1 pr-3 pl-1.5 text-xs font-medium text-zinc-100 shadow-lg shadow-black/60 transition-all hover:border-white/25 active:scale-95"
+              className="surface-glass pointer-events-auto inline-flex items-center gap-2 rounded-full border border-line py-1 pr-3 pl-1.5 text-xs font-medium text-ink shadow-lg transition-all hover:border-zinc-300 active:scale-95"
             >
-              <span className="relative flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-zinc-900">
+              <span className="relative flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-subtle">
                 <img
                   src={latestImage.src}
                   alt={latestImage.name}
                   className="h-full w-full object-cover"
                 />
               </span>
-              <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+              <ImageIcon className="h-3.5 w-3.5 text-emerald-800" />
               <span>
                 {detectedImages.length} {detectedImages.length === 1 ? 'image' : 'images'}
               </span>
               {detectedImages.length > 1 && (
                 <ChevronDown
-                  className={`h-3.5 w-3.5 text-zinc-400 transition-transform ${
+                  className={`h-3.5 w-3.5 text-muted transition-transform ${
                     trayOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -429,16 +342,16 @@ export function PaneTerminalView({
             </button>
 
             {trayOpen && detectedImages.length > 1 && (
-              <div className="surface-glass pointer-events-auto w-full max-w-[min(92vw,420px)] rounded-2xl border border-white/15 p-2 shadow-2xl shadow-black/70">
+              <div className="surface-glass pointer-events-auto w-full max-w-[min(92vw,420px)] rounded-2xl border border-line p-2 shadow-lg">
                 <div className="mb-1.5 flex items-center justify-between px-1">
-                  <span className="text-[11px] font-medium text-zinc-400">
+                  <span className="text-[11px] font-medium text-muted">
                     Session images ({detectedImages.length})
                   </span>
                   <button
                     type="button"
                     onClick={() => setTrayOpen(false)}
                     aria-label="Close image tray"
-                    className="flex h-6 w-6 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
+                    className="flex h-6 w-6 items-center justify-center rounded-lg text-muted hover:bg-zinc-100 hover:text-ink"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -449,9 +362,9 @@ export function PaneTerminalView({
                       key={img.id}
                       type="button"
                       onClick={() => onOpenImage?.(img)}
-                      className="group flex w-24 shrink-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0d0d10] text-left transition-all hover:border-emerald-400/50 active:scale-95"
+                      className="group flex w-24 shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-subtle text-left transition-all hover:border-emerald-400/50 active:scale-95"
                     >
-                      <div className="flex h-16 w-full items-center justify-center overflow-hidden bg-black">
+                      <div className="flex h-16 w-full items-center justify-center overflow-hidden bg-subtle">
                         <img
                           src={img.src}
                           alt={img.name}
@@ -459,7 +372,7 @@ export function PaneTerminalView({
                           className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                         />
                       </div>
-                      <span className="truncate px-1.5 py-1 font-mono text-[10px] text-zinc-300">
+                      <span className="truncate px-1.5 py-1 font-mono text-[10px] text-body">
                         {img.name}
                       </span>
                     </button>

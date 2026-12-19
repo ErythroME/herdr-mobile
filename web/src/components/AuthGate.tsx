@@ -34,23 +34,23 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
   };
 
   return (
-    <div className="app-shell flex items-center justify-center bg-[#09090b] px-5">
-      <div className="w-full max-w-sm rounded-3xl border border-white/[0.09] bg-[#111114] p-6 shadow-2xl">
+    <div className="app-shell flex items-center justify-center bg-canvas px-5">
+      <div className="w-full max-w-sm rounded-3xl border border-line bg-white p-6 shadow-lg">
         <div className="mb-6 flex flex-col items-center text-center">
           <img
             src="/icon.svg"
             alt="Herdr"
-            className="mb-3.5 h-14 w-14 rounded-2xl border border-white/10 shadow-lg"
+            className="mb-3.5 h-14 w-14 rounded-2xl border border-line shadow-lg"
           />
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-50">Unlock Herdr</h1>
-          <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+          <h1 className="text-lg font-semibold tracking-tight text-ink">Unlock Herdr</h1>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
             Enter your server access token to connect to your desktop coding agents.
           </p>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           <div className="relative">
-            <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
             <input
               type={showToken ? 'text' : 'password'}
               value={token}
@@ -58,20 +58,20 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
               placeholder="Access token"
               autoFocus
               autoComplete="current-password"
-              className="h-12 w-full rounded-2xl border border-white/10 bg-[#0b0b0e] pr-11 pl-10 font-mono text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500/40 focus:outline-none"
+              className="h-12 w-full rounded-2xl border border-line bg-subtle pr-11 pl-10 font-mono text-sm text-ink placeholder:text-muted focus:border-emerald-500/40 focus:outline-none"
             />
             <button
               type="button"
               onClick={() => setShowToken((v) => !v)}
               aria-label={showToken ? 'Hide token' : 'Show token'}
-              className="absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-xl text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
+              className="absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-xl text-muted hover:bg-zinc-100 hover:text-ink"
             >
               {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
 
           {error && (
-            <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-800">
               {error}
             </p>
           )}
@@ -79,7 +79,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
           <button
             type="submit"
             disabled={!token.trim() || submitting}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-zinc-100 text-sm font-semibold text-zinc-950 transition-all hover:bg-white active:scale-[0.99] disabled:opacity-40"
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-sm font-semibold text-white transition-all hover:bg-emerald-900 active:scale-[0.99] disabled:opacity-40"
           >
             {submitting ? (
               <Loader2 className="h-4 w-4 animate-spin" />

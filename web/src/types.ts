@@ -25,7 +25,17 @@ export interface TabInfo {
   agent_status?: AgentStatus;
 }
 
+export interface CodexGoal {
+  id: string;
+  objective: string;
+  status: 'active' | 'paused' | 'blocked' | 'usage_limited' | 'budget_limited' | 'complete';
+  seconds: number;
+  tokens: number;
+  budget: number | null;
+}
+
 export interface PaneInfo {
+  goal?: CodexGoal;
   pane_id: string;
   terminal_id?: string;
   workspace_id: string;

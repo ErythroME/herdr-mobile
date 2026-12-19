@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Flag,
   Image as ImageIcon,
   Loader2,
   Sparkles,
@@ -1074,6 +1075,33 @@ function ToolCallPill({ tool }: { tool: ChatToolCall }) {
   );
 }
 
+function GoalSummary({ goal }: { goal: NonNullable<PaneInfo['goal']> }) {
+  const label = {
+    active: 'Goal active', paused: 'Paused', blocked: 'Blocked', usage_limited: 'Usage limit',
+    budget_limited: 'Budget limit', complete: 'Completed',
+  }[goal.status];
+  const minutes = Math.floor(goal.seconds / 60);
+  const elapsed = minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm'
+    : minutes ? minutes + 'm' : '<1m';
+  return (
+    <details className="group mt-[calc(var(--safe-top-effective,0px)+2.75rem)] max-h-[38%] shrink-0 overflow-y-auto border-b border-line bg-canvas sm:mt-12">
+      <summary className="mx-auto flex min-h-10 max-w-3xl cursor-pointer list-none items-center gap-2 px-4 text-[13px] text-body [&::-webkit-details-marker]:hidden">
+        <Flag aria-hidden className={goal.status === 'active' || goal.status === 'complete' ? 'h-3.5 w-3.5 shrink-0 text-accent' : 'h-3.5 w-3.5 shrink-0 text-amber-700'} />
+        <span className="shrink-0 font-medium">{label}</span>
+        <span className="min-w-0 flex-1 truncate group-open:invisible">{goal.objective}</span>
+        <span className="shrink-0 tabular-nums text-muted">{elapsed}</span>
+        <ChevronRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted group-open:rotate-90" />
+      </summary>
+      <div className="mx-auto max-w-3xl px-4 pb-3">
+        <p className="whitespace-pre-wrap text-sm text-ink [overflow-wrap:anywhere]">{goal.objective}</p>
+        <p className="mt-2 text-xs tabular-nums text-muted">
+          {goal.tokens.toLocaleString()}{goal.budget != null && ' / ' + goal.budget.toLocaleString()} tokens
+        </p>
+      </div>
+    </details>
+  );
+}
+
 export function CleanReaderView({
   clean,
   chat,
@@ -1480,11 +1508,13 @@ export function CleanReaderView({
         </div>
       )}
 
+      {pane.goal && <GoalSummary key={pane.goal.id} goal={pane.goal} />}
+
       {/* Main Scroll Region */}
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto overflow-x-hidden"
+        className={pane.goal ? 'flex-1 overflow-y-auto overflow-x-hidden [&>div]:!pt-3' : 'flex-1 overflow-y-auto overflow-x-hidden'}
       >
         {hasChat && chat ? (
           <div className="mx-auto max-w-3xl space-y-4 px-4 pt-[calc(var(--safe-top-effective,0px)+3.5rem)] pb-4 sm:px-5 sm:pt-16">

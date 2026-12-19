@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import zlib from 'node:zlib';
@@ -42,6 +43,7 @@ import {
   type PushSubscriptionInput,
 } from './push-manager.js';
 import {
+  attachCodexGoals,
   isCodexSessionPickerScreen,
   isFreshCodexScreen,
   isFreshOpenCodeScreen,
@@ -904,6 +906,12 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
       mState.cachedPreviews = {};
       if (snapshot) mState.codexPaneChats.clear();
       return mState.cachedPreviews;
+    }
+
+    if (machine.isLocal) {
+      const dbPath = transcriptReaderOptions?.codexGoalsDbPath ??
+        (client instanceof HerdrClient ? path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'goals_1.sqlite') : null);
+      if (dbPath) await attachCodexGoals(snapshot.panes, dbPath);
     }
 
     const now = Date.now();

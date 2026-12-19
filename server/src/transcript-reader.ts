@@ -56,6 +56,7 @@ export interface TranscriptAdapter {
 export interface TranscriptReaderOptions {
   claudeProjectsDir?: string;
   codexSessionsDir?: string;
+  codexGoalsDbPath?: string;
   copilotSessionStateDir?: string;
   geminiDir?: string;
   piSessionsDir?: string;
@@ -5939,6 +5940,44 @@ async function loadNodeSqlite(): Promise<NodeSqliteModule | null> {
     cachedSqliteModule = null;
   }
   return cachedSqliteModule;
+}
+
+// Goal events can predate the transcript tail, and usage changes between events.
+export async function attachCodexGoals(panes: HerdrPane[], dbPath: string): Promise<void> {
+  const linked = new Map<string, HerdrPane[]>();
+  for (const pane of panes) {
+    delete pane.goal;
+    const id = pane.agent_session?.value;
+    if (!id || !paneAgentName(pane).includes('codex') || pane.agent_session?.kind === 'path') continue;
+    const group = linked.get(id) ?? [];
+    group.push(pane);
+    linked.set(id, group);
+  }
+  if (!linked.size || !(await fileExists(dbPath))) return;
+  const sqlite = await loadNodeSqlite();
+  if (!sqlite) return;
+  try {
+    const db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const rows = db.prepare(`SELECT thread_id, goal_id, objective, status, time_used_seconds, tokens_used, token_budget
+        FROM thread_goals WHERE thread_id IN (${Array(linked.size).fill('?').join(',')})`).all(...linked.keys());
+      for (const row of rows) {
+        const g = asRecord(row);
+        if (!g || !nonEmptyString(g.objective) ||
+            !['active', 'paused', 'blocked', 'usage_limited', 'budget_limited', 'complete'].includes(asString(g.status))) continue;
+        for (const pane of linked.get(asString(g.thread_id)) ?? []) {
+          pane.goal = {
+            id: g.goal_id, objective: g.objective, status: g.status,
+            seconds: g.time_used_seconds, tokens: g.tokens_used, budget: g.token_budget,
+          };
+        }
+      }
+    } finally {
+      db.close();
+    }
+  } catch {
+    // Older Codex versions and temporarily busy databases must not interrupt chat.
+  }
 }
 
 interface OpenCodeDb {

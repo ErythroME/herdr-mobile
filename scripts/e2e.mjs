@@ -2338,11 +2338,25 @@ async function runSuite6(browser) {
       'p-copilot': { ansi: copilotVisible, clean: copilotVisible },
     });
 
+    const codexGoalsDbPath = path.join(tmpDir, 'goals.sqlite');
+    const sqlite = await import('node:sqlite').catch(() => null);
+    if (sqlite) {
+      const db = new sqlite.DatabaseSync(codexGoalsDbPath);
+      try {
+        db.exec(`CREATE TABLE thread_goals (thread_id TEXT PRIMARY KEY, goal_id TEXT, objective TEXT,
+          status TEXT, time_used_seconds INTEGER, tokens_used INTEGER, token_budget INTEGER);
+          INSERT INTO thread_goals VALUES ('codex-s6', 'goal1', 'Verify the full release checklist', 'active', 2700, 480, 900);
+          INSERT INTO thread_goals VALUES ('another', 'goal2', 'Unrelated objective', 'blocked', 60, 12, NULL);`);
+      } finally {
+        db.close();
+      }
+    }
     const srv = await startIsolatedServer(tmpDir, {
       herdrClient: client,
       transcriptReaderOptions: {
         claudeProjectsDir,
         codexSessionsDir,
+        codexGoalsDbPath,
         copilotSessionStateDir,
       },
     });
@@ -2377,9 +2391,19 @@ async function runSuite6(browser) {
     const codexCard = page.locator('aside [role="button"]', { hasText: 'Codex Task' });
     const codexReply = main.locator('.md-content strong', { hasText: 'Codex' });
     const codexPreview = 'Structured Codex transcript verified.';
+    if (sqlite) await codexCard.getByRole('img', { name: 'Goal' }).waitFor();
     assert.doesNotMatch(await codexCard.innerText(), /oai-mem-citation|MEMORY\.md/);
     await codexCard.click();
     await codexReply.waitFor({ state: 'visible' });
+    if (sqlite) {
+      const goal = main.locator('summary', { hasText: 'Goal active' });
+      await goal.waitFor();
+      assert.match(await goal.innerText(), /45m/);
+      assert.ok(!((await main.textContent()).includes('Unrelated objective')));
+      await goal.click();
+      await main.getByText('480 / 900 tokens', { exact: true }).waitFor();
+      await goal.click();
+    }
     assert.equal(await main.locator('span', { hasText: /^Codex$/ }).count(), 0, 'No repeated assistant labels');
     const codexDom = await main.textContent();
     assert.ok(codexDom.includes('hello codex'));

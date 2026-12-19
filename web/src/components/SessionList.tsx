@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Flag,
   Folder,
   Globe,
   Laptop,
@@ -655,6 +656,11 @@ export function SessionList({
             )}
           </div>
 
+          {pane.goal && pane.goal.status !== 'complete' && (
+            <Flag role="img" aria-label="Goal" className={`h-3.5 w-3.5 shrink-0 self-center ${
+              pane.goal.status === 'active' ? 'text-accent' : 'text-amber-700'
+            }`} />
+          )}
           {!desktopControls && relativeTime && !isArchivedView && (
             <time className="shrink-0 text-xs text-muted" dateTime={new Date(lastUsedTs).toISOString()}>
               {relativeTime}

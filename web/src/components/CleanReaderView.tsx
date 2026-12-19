@@ -7,17 +7,14 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Folder,
   Image as ImageIcon,
   Loader2,
   Sparkles,
   Terminal,
-  TerminalSquare,
   XCircle,
 } from 'lucide-react';
 import type { ChatMessage, ChatToolCall, ChatTranscript, DetectedImage, PaneInfo } from '../types';
 import {
-  basenamePath,
   formatRelativeTime,
   getAgentMeta,
   getAgentTheme,
@@ -72,7 +69,6 @@ type Block =
 const STRAY_ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
 const PURE_BORDER_RE =
   /^[\s─━═┄┅┈┉╭╮╰╯┌┐└┘├┤┬┴┼╔╗╚╝╠╣╦╩╬│┃║╹╻╸╺╵╷|▀▄█▌▐░▒▓▘▝▙▚▛▜▞▟▔▁\-_=~·•*]+$/;
-const BLOCK_ART_CHAR_RE = /[▀▄█▌▐░▒▓▘▝▙▚▛▜▞▟]/;
 const COPILOT_TAB_BAR_RE =
   /^Current\s{2,}Sessions(?:\s{2,}Issues|\s{2,}Pull requests|\s{2,}Gists|\b)/i;
 const LONG_RULE_RE = /[─━═]{6,}/g;
@@ -89,29 +85,9 @@ const LIVE_ERROR_LINE_RE =
   /^(?:[✖✗✘■●!⚠]\s*)?(?:API\s+)?(?:Error|Fatal|Request failed|Authentication failed|Rate limit exceeded|Permission denied|Unauthorized|Invalid API key)\s*[:\-]\s*\S+/i;
 const WIDE_STATUS_FOOTER_RE =
   /\bno sandbox\b|\bworkspace\s*\(\/directory\)|\bbranch\b.*\bsandbox\b|\bsandbox\b.*\bbranch\b/i;
-const GEMINI_READY_TITLE_RE = /^[◇✦]\s*Ready\b/i;
 const DIFF_HEADER_RE = /^(?:diff --git |@@\s+[-+0-9,\s]+\s+@@|\+\+\+\s|---\s)/;
 const TOOL_LINE_RE = /^([●⏺✓✔✗✘▪▸▹◆◇•*⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏])\s+(.+)$/;
 const JSONL_ADAPTER_BRANDS = new Set(['claude', 'codex', 'copilot']);
-
-const STARTER_PROMPTS = [
-  {
-    title: 'Explain this codebase',
-    prompt: "Give me a quick overview of this project's architecture and key files.",
-  },
-  {
-    title: 'Review git diff',
-    prompt: 'Review my current git status and uncommitted changes, and flag any issues.',
-  },
-  {
-    title: 'Run tests',
-    prompt: 'Run the project test suite and summarize any failures.',
-  },
-  {
-    title: 'Recent changes',
-    prompt: 'Summarize the most recent commits and what changed.',
-  },
-] as const;
 
 function buildAgentLaunchPattern(brand: string): string {
   const escaped = brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -152,32 +128,6 @@ function isShellBootstrapLine(line: string, brand = ''): boolean {
     `^[❯›>$]\\s*(?:&\\s*)?${agentPat}(?:\\s+(?:--?\\S+|resume|continue))*\\s*$`,
     'i'
   ).test(line);
-}
-
-function isStartingUp(raw: string, brand: string, terminalTitle?: string): boolean {
-  if (!brand || brand === 'shell') return false;
-  if (terminalTitle && GEMINI_READY_TITLE_RE.test(terminalTitle.trim())) {
-    return false;
-  }
-  if (!raw.trim()) return true;
-
-  const sanitized = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(STRAY_ANSI_RE, '');
-  const lines = sanitized.split('\n');
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) continue;
-    if (BLOCK_ART_CHAR_RE.test(trimmed)) return false;
-
-    const cleanLine = normalizeTuiLine(rawLine).trim();
-    if (!cleanLine || PURE_BORDER_RE.test(cleanLine)) continue;
-    if (isShellBootstrapLine(cleanLine, brand)) continue;
-    if (/^[$>]\s*$/.test(cleanLine)) continue;
-
-    return false;
-  }
-
-  return true;
 }
 
 function normalizeTuiLine(rawLine: string): string {
@@ -1144,7 +1094,6 @@ export function CleanReaderView({
   chatIsCached = false,
 }: CleanReaderViewProps) {
   const desktopControls = useDesktopControls();
-  const [starterError, setStarterError] = useState(false);
   const renderResponse = (text: string) => (
     <>
       <MarkdownContent content={text} className="text-[1em]" />
@@ -1389,7 +1338,6 @@ export function CleanReaderView({
   }, []);
 
   const hasDedicatedAdapter = JSONL_ADAPTER_BRANDS.has(effectiveBrand);
-  const hasConversationBlocks = blocks.length > 0;
   const assistantLabel = activeTheme.label;
   // The model and reasoning effort the agent uses now, and the replies where they changed
   // (only changes are marked, so a long chat isn't stamped on every reply).
@@ -1411,10 +1359,6 @@ export function CleanReaderView({
   // Queued messages are visible in Codex's live pane before they enter its transcript.
   const queued = effectiveBrand === 'codex' && isWorking &&
     /^\s*(?:•\s*)?Messages to be submitted after next tool call\b/im.test(clean);
-  const cleanIsBooting = useMemo(
-    () => isStartingUp(clean, effectiveBrand, pane.terminal_title_stripped),
-    [clean, effectiveBrand, pane.terminal_title_stripped]
-  );
   const liveTerminalErrors = useMemo(
     () => (isAiAgent ? extractLiveTerminalErrors(clean) : []),
     [isAiAgent, clean]
@@ -1516,18 +1460,8 @@ export function CleanReaderView({
   ));
   const hasRunningSteps = currentSteps.some(({ group }) => group?.some((tool) => tool.status === 'running'));
 
-  const showWelcomeCanvas =
-    !hasChat &&
-    isAiAgent &&
-    !isBlocked &&
-    detectedImages.length === 0 &&
-    liveTerminalErrors.length === 0 &&
-    !interactivePanel &&
-    (hasDedicatedAdapter || !hasConversationBlocks);
-  const startingUp = showWelcomeCanvas && !isWorking && cleanIsBooting;
-  const welcomeTitle = activeTheme.displayName;
-  const folderName = basenamePath(pane.cwd);
-  const workingDotClass = activeTheme.dotClass;
+  const hideStartupOutput = isAiAgent && hasDedicatedAdapter && !isBlocked &&
+    !detectedImages.length && !liveTerminalErrors.length && !interactivePanel;
   const readerFontPx = Math.max(13, Math.min(19, fontSize + 2));
 
   return (
@@ -1734,99 +1668,7 @@ export function CleanReaderView({
 
             <div className="h-4 shrink-0" />
           </div>
-        ) : showWelcomeCanvas ? (
-          <div className="flex min-h-full flex-col items-center justify-center px-5 pt-[calc(var(--safe-top-effective,0px)+4.5rem)] pb-8 text-center">
-            <div
-              className={`mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border ${activeTheme.avatarClass}`}
-            >
-              {activeTheme.iconKind === 'sparkles' ? (
-                <Sparkles className="h-6 w-6" />
-              ) : (
-                <Terminal className="h-6 w-6" />
-              )}
-            </div>
-
-            <h3 className="text-lg font-semibold tracking-tight text-ink">
-              {welcomeTitle}
-            </h3>
-
-            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
-              {folderName && (
-                <span className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-[11.5px] font-medium text-body">
-                  <Folder className="h-3 w-3 shrink-0 text-muted" />
-                  <span className="truncate">{folderName}</span>
-                </span>
-              )}
-              {isWorking ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-[11.5px] font-medium text-ink">
-                  <span className="relative flex h-2 w-2 shrink-0">
-                    <span
-                      className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${workingDotClass}`}
-                    />
-                    <span className={`relative inline-flex h-2 w-2 rounded-full ${workingDotClass}`} />
-                  </span>
-                  <span>{assistantLabel} is working…</span>
-                </span>
-              ) : startingUp ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-[11.5px] font-medium text-muted">
-                  <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted" />
-                  <span>Starting {assistantLabel}…</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11.5px] font-medium text-emerald-800">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  <span>Ready</span>
-                </span>
-              )}
-            </div>
-
-            <p className="mt-3 max-w-sm text-[13px] leading-relaxed text-muted">
-              {startingUp
-                ? `Launching ${welcomeTitle} in ${folderName || 'your workspace'}…`
-                : 'Ask anything about this codebase or pick a quick start below.'}
-            </p>
-
-            {starterError && <p role="alert" className="mt-2 text-sm text-rose-800">Send not confirmed.</p>}
-            <div className="mt-6 grid w-full max-w-md grid-cols-1 gap-2 sm:grid-cols-2">
-              {STARTER_PROMPTS.map((item) => (
-                <button
-                  key={item.title}
-                  type="button"
-                  disabled={startingUp || isWorking}
-                  onClick={async () => {
-                    setStarterError(false);
-                    try { await onQuickPrompt?.(item.prompt); } catch { setStarterError(true); }
-                  }}
-                  className="rounded-2xl border border-line bg-white px-3.5 py-3 text-left transition-all hover:border-zinc-300 hover:bg-subtle active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <div className="text-[13px] font-medium text-ink">{item.title}</div>
-                  <div className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-muted">
-                    {item.prompt}
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            {clean.trim() && onSwitchToTerm && (
-              <button
-                type="button"
-                onClick={onSwitchToTerm}
-                className="mt-6 inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-zinc-100 hover:text-body active:scale-95"
-              >
-                <Terminal className="h-3.5 w-3.5" />
-                <span>Inspect startup terminal</span>
-              </button>
-            )}
-          </div>
-        ) : blocks.length === 0 && detectedImages.length === 0 && !interactivePanel ? (
-          <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center text-muted">
-            <TerminalSquare className="mb-2.5 h-7 w-7 text-muted" />
-            <p className="text-sm font-medium text-body">Ready for your message</p>
-            <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted">
-              Send a prompt below to get started.
-            </p>
-          </div>
-        ) : (
+        ) : hideStartupOutput || (!blocks.length && !detectedImages.length && !interactivePanel) ? null : (
           /* Clean Mobile Transcript Fallback (Shell / Copilot / Fresh Pane) */
           <div
             className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pt-[calc(var(--safe-top-effective,0px)+3.5rem)] pb-4 sm:px-5 sm:pt-16"

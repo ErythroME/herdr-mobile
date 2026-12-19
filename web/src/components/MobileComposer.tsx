@@ -1274,7 +1274,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                         ? 'Select a session…'
                         : isShellPane
                           ? 'Run command in shell…'
-                          : 'Message, /cmd, or $skill…'
+                          : 'Message…'
                   }
                   disabled={!pane}
                   className={`max-h-[128px] min-h-[36px] w-full resize-none bg-transparent px-1.5 py-1 text-[16px] leading-snug text-ink placeholder:text-muted focus:outline-none disabled:opacity-50 sm:text-[14px] ${

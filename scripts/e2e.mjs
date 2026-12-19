@@ -1393,7 +1393,7 @@ async function runSuite3(browser) {
 }
 
 // ---------------------------------------------------------------------------
-// Suite 4: 0ms Branded Welcome Canvas (zero PowerShell flash) & Universal Markdown Fallback
+// Suite 4: Empty sessions without shell output & Universal Markdown Fallback
 // ---------------------------------------------------------------------------
 
 async function runSuite4(browser) {
@@ -1512,6 +1512,7 @@ async function runSuite4(browser) {
 
     ctx = await createTrackedContext(browser, { viewport: MOBILE_VIEWPORT });
     const page = await ctx.newPage();
+    const connected = page.waitForEvent('websocket', (ws) => ws.url().includes('/ws/herdr'));
     await page.goto(srv.baseUrl, { waitUntil: 'networkidle' });
 
     const geminiFreshCard = page.locator('aside [role="button"]', {
@@ -1528,18 +1529,14 @@ async function runSuite4(browser) {
       );
     }
 
-    // Open Gemini CLI v0.35.2 startup pane -> Gemini CLI Welcome Canvas with Ready badge (NOT Starting…), enabled starters, ZERO chrome leak
     const main = page.locator('main');
     await geminiFreshCard.click();
-    await main.locator('h3', { hasText: 'Gemini CLI' }).waitFor({ state: 'visible' });
-    await main.getByText('Ready', { exact: true }).waitFor({ state: 'visible' });
-    const geminiStarterBtn = main.getByRole('button', { name: /Explain this codebase/ });
-    await waitFor(async () => !(await geminiStarterBtn.isDisabled()), {
-      label: 'Gemini Welcome Canvas starter prompts enabled immediately when Ready',
-    });
+    const composer = main.locator('textarea');
+    await composer.waitFor({ state: 'visible' });
+    assert.equal(await main.getByRole('heading', { level: 3 }).count(), 0);
     const geminiCanvasText = await main.textContent();
     for (const forbidden of [
-      'Starting Gemini',
+      'Explain this codebase',
       'Tips for getting started',
       'Type your message',
       '& gemini',
@@ -1547,7 +1544,7 @@ async function runSuite4(browser) {
     ]) {
       assert.ok(
         !geminiCanvasText?.includes(forbidden),
-        `Forbidden Gemini startup text "${forbidden}" leaked into Welcome Canvas: ${geminiCanvasText}`,
+        `Forbidden Gemini startup text "${forbidden}" leaked into empty chat: ${geminiCanvasText}`,
       );
     }
 
@@ -1566,18 +1563,16 @@ async function runSuite4(browser) {
     ]);
     assert.deepEqual(claudeRequest.postDataJSON().args, expectedArgs(buildEnv.VITE_CLAUDE_ARGS));
 
-    // Verify 0ms Branded Welcome Canvas: Claude Code + Starting Claude…, ZERO PowerShell leak, disabled starters
-    await main.locator('h3', { hasText: 'Claude Code' }).waitFor({ state: 'visible' });
-    await main.getByText('Starting Claude…').waitFor({ state: 'visible' });
-
+    await modal.waitFor({ state: 'hidden' });
+    await composer.waitFor({ state: 'visible' });
     const bootingText = await main.textContent();
     assert.ok(
       !bootingText.includes('PowerShell 7.5.0') && !bootingText.includes('Loading personal and system profiles'),
-      `PowerShell bootstrap leaked into Welcome Canvas: ${bootingText}`,
+      `PowerShell bootstrap leaked into empty chat: ${bootingText}`,
     );
 
-    const starterBtn = main.getByRole('button', { name: /Explain this codebase/ });
-    assert.equal(await starterBtn.isDisabled(), true, 'Starter prompts must be disabled while starting up');
+    assert.ok(!bootingText.includes('Explain this codebase'));
+    await composer.fill('Draft while starting');
 
     // Transition mock pane to agent: 'claude' + Claude mascot / billing / context screen
     const launchedPane = client.snapshot.panes.find((p) => p.pane_id === 'p-launch');
@@ -1589,20 +1584,21 @@ async function runSuite4(browser) {
       '            Context 1M (4%)',
       '❯',
     ].join('\n');
+    const received = (await connected).waitForEvent('framereceived', ({ payload }) => {
+      const msg = JSON.parse(String(payload));
+      return msg.type === 'pane_output' && msg.paneId === 'p-launch' && msg.clean === claudeBanner;
+    });
     client.paneContent['p-launch'] = { ansi: claudeBanner, clean: claudeBanner };
     client.emit('event', { type: 'agent_started', pane_id: 'p-launch' });
 
-    // Welcome Canvas switches to Ready with enabled starter prompts and zero mascot/billing leak
-    await main.getByText('Ready', { exact: true }).waitFor({ state: 'visible' });
-    await waitFor(async () => !(await starterBtn.isDisabled()), {
-      label: 'starter prompts enabled when Ready',
-    });
-
+    await received;
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.equal(await composer.inputValue(), 'Draft while starting');
     const readyText = await main.textContent();
-    for (const forbidden of ['▝▜██████▀', 'API Usage Billing', 'Context 1M (4%)']) {
+    for (const forbidden of ['▝▜██████▀', 'API Usage Billing', 'Context 1M (4%)', 'Explain this codebase', 'Ready for your message']) {
       assert.ok(
         !readyText.includes(forbidden),
-        `Claude banner junk "${forbidden}" leaked into Welcome Canvas`,
+        `Claude banner junk "${forbidden}" leaked into empty chat`,
       );
     }
 
@@ -2518,6 +2514,7 @@ async function runSuite6(browser) {
     // Only desktop shows model changes in the transcript.
     await page.setViewportSize(DESKTOP_VIEWPORT);
     const modelMarks = main.getByTestId('reply-model-change');
+    await modelMarks.first().waitFor({ state: 'visible' });
     assert.equal(await modelMarks.count(), 1, 'Expected one model/effort change marker');
     assert.equal((await modelMarks.innerText()).trim(), '· gpt-5-codex · high');
 
@@ -4735,7 +4732,7 @@ const SUITES = [
     run: runSuite3,
   },
   {
-    name: '0ms Branded Welcome Canvas (zero PowerShell flash) & Universal Markdown Fallback (390x844)',
+    name: 'Empty sessions without shell output & Universal Markdown Fallback (390x844)',
     run: runSuite4,
   },
   {

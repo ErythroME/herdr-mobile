@@ -1257,13 +1257,6 @@ export function App() {
   // herdr can show one pane on its own only on this computer.
   const tuiPaneId = activeMachineId === 'local' ? (activePane?.pane_id ?? null) : null;
   const showSessionDetails = viewMode !== 'tui' || (tuiMode === 'pane' && Boolean(tuiPaneId));
-  const pendingLaunchedKind = selectedPaneId
-    ? launchedAgents[`${activeMachineId}:${selectedPaneId}`]
-    : undefined;
-  const pendingLaunchedTheme =
-    pendingLaunchedKind && pendingLaunchedKind !== 'shell'
-      ? getAgentTheme(pendingLaunchedKind)
-      : null;
 
   return (
     <div className="app-shell flex bg-canvas text-ink">
@@ -1680,25 +1673,7 @@ export function App() {
                 />
               </Suspense>
             )
-          ) : pendingLaunchedTheme ? (
-            <div className="flex h-full flex-col items-center justify-center px-6 pt-[calc(var(--safe-top-effective,0px)+3rem)] text-center">
-              <div
-                className={`mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border ${pendingLaunchedTheme.avatarClass}`}
-              >
-                {pendingLaunchedTheme.iconKind === 'sparkles' ? (
-                  <Sparkles className="h-6 w-6 animate-pulse" />
-                ) : (
-                  <Terminal className="h-6 w-6 animate-pulse" />
-                )}
-              </div>
-              <h3 className="text-base font-semibold text-ink">
-                Starting {pendingLaunchedTheme.displayName}…
-              </h3>
-              <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-muted">
-                Setting up your terminal workspace
-              </p>
-            </div>
-          ) : (
+          ) : selectedPaneId || !desktopControls ? null : (
             <div className="flex h-full flex-col items-center justify-center px-6 text-center">
               <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-white text-muted">
                 <Sparkles className="h-6 w-6" />

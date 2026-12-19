@@ -38,7 +38,14 @@ export interface ChatSettings {
   effort?: string;
 }
 
+interface CodexTurn {
+  id: string;
+  state: 'running' | 'complete' | 'aborted';
+  goal: boolean;
+}
+
 export interface ChatTranscript {
+  turn?: CodexTurn;
   source: string;
   sessionId: string;
   messages: ChatMessage[];
@@ -176,6 +183,7 @@ interface CodexExecRow {
 }
 
 interface CodexParseState {
+  turn?: CodexTurn;
   messages: ChatMessage[];
   toolCallsById: Map<string, ChatToolCall>;
   currentAssistant: ChatMessage | null;
@@ -1691,6 +1699,8 @@ function createCodexParseState(): CodexParseState {
 const CODEX_SKIPPED_TOP_LEVEL_TYPES = new Set(['compacted', 'token_usage_record', 'world_state', 'session_meta']);
 /** The `event_msg` payload types applyCodexJsonlLine handles; every other event is skipped unparsed. */
 const CODEX_HANDLED_EVENT_TYPES = new Set([
+  'task_started',
+  'task_complete',
   'error',
   'stream_error',
   'turn_aborted',
@@ -2212,6 +2222,19 @@ function applyCodexJsonlLine(state: CodexParseState, rawLine: string): void {
   if (entryType === 'event_msg' && entry.payload && typeof entry.payload === 'object') {
     const evPayload = entry.payload as Record<string, unknown>;
     const evType = typeof evPayload.type === 'string' ? evPayload.type.trim().toLowerCase() : '';
+    if (evType === 'task_started' || evType === 'task_complete' || evType === 'turn_aborted') {
+      const id = nonEmptyString(evPayload.turn_id) ?? state.turn?.id;
+      if (id && (evType === 'task_started' || !state.turn || state.turn.id === id)) {
+        state.turn = {
+          id,
+          state: evType === 'task_started' ? 'running' : evType === 'task_complete' ? 'complete' : 'aborted',
+          goal: evType === 'task_started'
+            ? asRecord(evPayload.turn_attribution)?.turn_trigger === 'goal'
+            : state.turn?.goal ?? false,
+        };
+      }
+      if (evType !== 'turn_aborted') return;
+    }
     if (evType === 'item_completed') {
       const item = asRecord(evPayload.item);
       if (item) applyCodexCompletedItem(state, item, timestamp);
@@ -2490,6 +2513,7 @@ function finalizeLinearTranscript(
     messages: outputMessages,
     lastPreview,
     updatedAt: lastActivityAt,
+    ...('turn' in state && state.turn ? { turn: state.turn } : {}),
     ...(settings ? { settings } : {}),
   };
 }

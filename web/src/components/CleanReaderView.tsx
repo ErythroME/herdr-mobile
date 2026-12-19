@@ -22,7 +22,7 @@ import {
   inferAgentBrandFromText,
   type AgentBrand,
 } from '../utils/format';
-import { formatBytes } from '../utils/images';
+import { extractImageCandidates, formatBytes } from '../utils/images';
 import { formatModelEffort } from '../utils/agentSettings';
 import { isQuestionAnsweredByPrompt } from '../utils/menuSafety';
 import {
@@ -440,18 +440,6 @@ function textMatchesImage(text: string, img: DetectedImage): boolean {
     }
   }
   return false;
-}
-
-function messageHaystack(msg: ChatMessage): string {
-  const parts: string[] = [msg.text];
-  if (msg.tools) {
-    for (const tool of msg.tools) {
-      if (tool.summary) parts.push(tool.summary);
-      if (tool.input) parts.push(tool.input);
-      if (tool.output) parts.push(tool.output);
-    }
-  }
-  return parts.join('\n');
 }
 
 function parseTimestampMs(ts?: string): number | undefined {
@@ -1168,43 +1156,17 @@ export function CleanReaderView({
     [hasChat, clean, isAiAgent, effectiveBrand]
   );
 
-  // Map images to chat messages when in chat mode
-  const { messageImageMap, chatTrailingImages } = useMemo(() => {
+  // Match the exact reference in each message, not a basename from another folder.
+  const messageImageMap = useMemo(() => {
     const map = new Map<string, DetectedImage[]>();
-    const trailing: DetectedImage[] = [];
-    if (!hasChat || !chat) {
-      return { messageImageMap: map, chatTrailingImages: trailing };
+    if (!hasChat || !chat || !detectedImages.length) return map;
+    for (const message of chat.messages) {
+      const { localCandidates, remoteUrls } = extractImageCandidates(message.text);
+      const refs = new Set([...localCandidates, ...remoteUrls]);
+      const images = detectedImages.filter(img => img.rawMatches?.some(ref => refs.has(ref)));
+      if (images.length) map.set(message.id, images);
     }
-
-    const haystacks = chat.messages.map((m) => ({ id: m.id, role: m.role, text: messageHaystack(m) }));
-
-    for (const img of detectedImages) {
-      if (img.kind === 'inline') {
-        trailing.push(img);
-        continue;
-      }
-      let matchedId: string | null = null;
-      let fallbackUserId: string | null = null;
-      for (const h of haystacks) {
-        if (textMatchesImage(h.text, img)) {
-          if (h.role === 'assistant') {
-            matchedId = h.id;
-          } else {
-            fallbackUserId = h.id;
-          }
-        }
-      }
-      const targetId = matchedId ?? fallbackUserId;
-      if (!targetId) {
-        trailing.push(img);
-      } else {
-        const arr = map.get(targetId) ?? [];
-        arr.push(img);
-        map.set(targetId, arr);
-      }
-    }
-
-    return { messageImageMap: map, chatTrailingImages: trailing };
+    return map;
   }, [hasChat, chat, detectedImages]);
 
   // Map images to transcript blocks in fallback mode
@@ -1640,32 +1602,6 @@ export function CleanReaderView({
                 </div>
               );
             })}
-
-            {/* Unmatched / inline terminal images */}
-            {chatTrailingImages.length > 0 && (
-              <div className="rounded-2xl border border-line bg-white/90 p-3">
-                <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                    <ImageIcon className="h-3.5 w-3.5 text-emerald-800" />
-                    <span>Generated Images</span>
-                  </div>
-                  <span className="rounded-md border border-line bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                    {chatTrailingImages.length}
-                  </span>
-                </div>
-                <div
-                  className={`grid gap-2.5 ${
-                    chatTrailingImages.length > 1
-                      ? 'grid-cols-1 sm:grid-cols-2'
-                      : 'max-w-lg grid-cols-1'
-                  }`}
-                >
-                  {chatTrailingImages.map((img) => (
-                    <InlineImageCard key={img.id} image={img} onOpen={onOpenImage} />
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Live /command output & interactive TUI menu card (e.g. /model, /status, /help) */}
             {interactivePanel && !pickerQuestion && (

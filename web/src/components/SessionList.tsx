@@ -43,6 +43,7 @@ import {
   paneMatchesQuery,
 } from '../utils/format';
 import { useDesktopControls } from '../hooks/useDesktopControls';
+import { CopilotUsage } from './CopilotUsage';
 import { SessionActionSheet } from './SessionActionSheet';
 
 // Herdr Radar's text symbols work without a terminal icon font.
@@ -133,6 +134,7 @@ export function SessionList({
   const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
   const [actionPaneId, setActionPaneId] = useState<string | null>(null);
   const [, setTimeTick] = useState(0);
 
@@ -222,6 +224,7 @@ export function SessionList({
   useEffect(() => {
     setSelectedWorkspaceId('all');
     setActionPaneId(null);
+    setUsageOpen(false);
     setFilter((cur) => (cur === 'archived' ? 'all' : cur));
   }, [activeMachineId]);
 
@@ -490,8 +493,8 @@ export function SessionList({
     }
   }, [searchOpen, query]);
 
-  const handleCardTouchStart = useCallback(
-    (paneId: string, e: React.TouchEvent) => {
+  const handleLongPressStart = useCallback(
+    (paneId: string | null, e: React.TouchEvent) => {
       const touch = e.touches[0];
       if (!touch) return;
       clearLongPress();
@@ -506,7 +509,8 @@ export function SessionList({
         } catch {
           // Vibration API unsupported
         }
-        setActionPaneId(paneId);
+        if (paneId === null) setUsageOpen(true);
+        else setActionPaneId(paneId);
       }, LONG_PRESS_MS);
     },
     [clearLongPress]
@@ -524,6 +528,12 @@ export function SessionList({
     },
     [clearLongPress]
   );
+
+  const handleLongPressEnd = (e: React.TouchEvent) => {
+    // The sheet now sits under the finger. Don't turn the release into a tap on it.
+    if (longPressTriggeredRef.current && e.cancelable) e.preventDefault();
+    clearLongPress();
+  };
 
   const handleCardClick = useCallback(
     (paneId: string) => {
@@ -602,13 +612,9 @@ export function SessionList({
         key={pane.pane_id}
         role="button"
         tabIndex={0}
-        onTouchStart={(e) => handleCardTouchStart(pane.pane_id, e)}
+        onTouchStart={(e) => handleLongPressStart(pane.pane_id, e)}
         onTouchMove={handleCardTouchMove}
-        onTouchEnd={(e) => {
-          // The sheet now sits under the finger. Don't turn the release into a tap on it.
-          if (longPressTriggeredRef.current && e.cancelable) e.preventDefault();
-          clearLongPress();
-        }}
+        onTouchEnd={handleLongPressEnd}
         onTouchCancel={clearLongPress}
         onPointerDown={(e) => handleCardPointerDown(pane.pane_id, e)}
         onPointerMove={handleCardPointerMove}
@@ -794,7 +800,20 @@ export function SessionList({
               />
               <div className="min-w-0">
                 <h1 className="truncate text-[15px] leading-tight font-semibold tracking-tight text-ink sm:text-[16px]">
-                  Herdr
+                  {desktopControls || isRemoteMachine ? 'Herdr' : (
+                    <button
+                      type="button"
+                      className="w-auto! select-none text-inherit! [-webkit-touch-callout:none]"
+                      aria-label="Herdr · Copilot usage"
+                      aria-haspopup="dialog"
+                      onTouchStart={e => handleLongPressStart(null, e)}
+                      onTouchMove={handleCardTouchMove}
+                      onTouchEnd={handleLongPressEnd}
+                      onTouchCancel={clearLongPress}
+                      onContextMenu={e => { e.preventDefault(); clearLongPress(); setUsageOpen(true); }}
+                      onClick={() => setUsageOpen(true)}
+                    >Herdr</button>
+                  )}
                 </h1>
                 <div className={`${!desktopControls && socketState === 'connected' && herdrConnected && !machineConnecting && !machineError ? 'hidden' : 'flex'} items-center gap-1.5 text-[10.5px] leading-tight text-muted`}>
                   <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${connectionDotClass}`} />
@@ -1468,6 +1487,20 @@ export function SessionList({
           )}
         </div>
       </div>
+
+      {usageOpen && !isRemoteMachine && (
+        <dialog
+          ref={el => { if (el && !el.open) el.showModal(); }}
+          aria-label="Copilot usage"
+          onClose={() => setUsageOpen(false)}
+          onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
+          className="m-auto w-[calc(100%-2rem)] max-w-sm select-none rounded-2xl bg-white text-ink outline-none! backdrop:bg-ink/25 [-webkit-touch-callout:none]"
+        >
+          <div className="p-4">
+            <CopilotUsage />
+          </div>
+        </dialog>
+      )}
 
       {/* Long-Press / Context-Menu Session Action Sheet */}
       <SessionActionSheet

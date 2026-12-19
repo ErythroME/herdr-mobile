@@ -41,6 +41,7 @@ export interface PushManagerOptions {
 }
 
 export interface AgentTransitionEvent {
+  turnId?: string;
   machineId: string;
   machineLabel: string;
   paneId: string;
@@ -390,7 +391,7 @@ export class PushManager {
     }
 
     const now = Date.now();
-    const dedupKey = `${event.machineId}\0${event.paneId}\0${event.status}`;
+    const dedupKey = `${event.machineId}\0${event.paneId}\0${event.status}` + '\0' + (event.turnId ?? '');
     const prevAt = this.recentNotifications.get(dedupKey);
     if (prevAt !== undefined && now - prevAt < DEDUP_WINDOW_MS) {
       return 0;

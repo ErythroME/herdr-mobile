@@ -19,7 +19,6 @@ import {
 } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api';
 import type {
-  AgentStatus,
   ChatTranscript,
   CreateSessionAgentKind,
   DetectedImage,
@@ -35,7 +34,6 @@ import { usePushNotifications } from './hooks/usePushNotifications';
 import { useVisualViewport } from './hooks/useVisualViewport';
 import {
   basenamePath,
-  getAgentMeta,
   getAgentTheme,
   getPaneTitle,
   getStatusMeta,
@@ -111,22 +109,6 @@ function saveLocalPaneActivity(map: Record<string, number>): void {
   } catch {
     // Ignore storage quota / private browsing errors
   }
-}
-
-function serializeChatForImageScan(chat: ChatTranscript | null | undefined): string {
-  if (!chat || chat.messages.length === 0) return '';
-  const parts: string[] = [];
-  for (const m of chat.messages) {
-    if (m.text) parts.push(m.text);
-    if (m.tools) {
-      for (const t of m.tools) {
-        if (t.summary) parts.push(t.summary);
-        if (t.input) parts.push(t.input);
-        if (t.output) parts.push(t.output);
-      }
-    }
-  }
-  return parts.join('\n');
 }
 
 // Codex appends a source index to some replies. Keep the raw transcript intact.
@@ -235,7 +217,6 @@ export function App() {
 
   const rawTuiRef = useRef<RawTuiHandle | null>(null);
   const composerRef = useRef<MobileComposerHandle | null>(null);
-  const prevStatusesRef = useRef<Map<string, AgentStatus>>(new Map());
   const toastTimerRef = useRef<number | null>(null);
   const pendingPaneRef = useRef<{ paneId: string; expiresAt: number } | null>(
     initialDeepLinkPane ? { paneId: initialDeepLinkPane, expiresAt: Date.now() + 15000 } : null
@@ -360,7 +341,25 @@ export function App() {
     sendKeys,
     sendText,
     sendPrompt,
-  } = useHerdrSocket(healthChecked && !authRequired, push.endpoint, handleArchiveAck);
+  } = useHerdrSocket(healthChecked && !authRequired, push.endpoint, handleArchiveAck, notice => {
+    // Both channels use the server's turn boundary, never raw status changes.
+    if (push.subscribed || !push.isActive || !push.notificationSupported ||
+        !document.hidden || Notification.permission !== 'granted') return;
+    const blocked = notice.status === 'blocked';
+    if (!(blocked ? push.prefs.notifyBlocked : push.prefs.notifyDone)) return;
+    try {
+      const notification = new Notification(blocked ? 'Herdr · Input needed' : 'Herdr · Done', {
+        body: notice.title, icon: '/herdr-192.png', tag: 'herdr-' + notice.machineId + '-' + notice.paneId,
+      });
+      notification.onclick = () => {
+        window.focus();
+        navigateToPane(notice.machineId, notice.paneId);
+        notification.close();
+      };
+    } catch {
+      // Some standalone browsers only support service worker notifications.
+    }
+  });
 
   // Previews can end halfway through a footer after server-side truncation.
   const previews = useMemo(() => Object.fromEntries(
@@ -611,17 +610,17 @@ export function App() {
       });
   }, []);
 
+  // Tool logs and the terminal viewport can quote images from unrelated turns.
+  const chatMessages = viewMode === 'clean' ? displayedChat?.messages : undefined;
   const imageScanText = useMemo(() => {
     if (viewMode === 'tui') return '';
-    const chatText = serializeChatForImageScan(displayedChat);
-    if (!chatText) return activeCleanText;
-    return activeCleanText ? `${chatText}\n${activeCleanText}` : chatText;
-  }, [viewMode, displayedChat, activeCleanText]);
+    return chatMessages?.length ? chatMessages.map(m => m.text).join('\n') : activeCleanText;
+  }, [viewMode, chatMessages, activeCleanText]);
 
   const detectedImages = useDetectedImages(
     imageScanText,
     viewMode === 'tui' ? undefined : activePane?.cwd,
-    viewMode === 'tui' ? undefined : activeOutput?.inlineImages
+    viewMode === 'tui' || chatMessages?.length ? undefined : activeOutput?.inlineImages
   );
 
   // Reset lightbox when switching panes; clamp if detected images shrink
@@ -694,69 +693,6 @@ export function App() {
     };
   }, [menuOpen, desktopControls]);
 
-  // Lightweight in-tab fallback browser Notification ONLY when Web Push is NOT subscribed
-  // on this device AND the user enabled fallback alerts (avoids double notifications).
-  useEffect(() => {
-    const panes = snapshot?.panes ?? [];
-    const prevMap = prevStatusesRef.current;
-
-    const canFallbackNotify =
-      !push.subscribed &&
-      push.isActive &&
-      push.notificationSupported &&
-      Notification.permission === 'granted';
-
-    if (canFallbackNotify) {
-      for (const pane of panes) {
-        const nextStatus = pane.agent_status ?? 'unknown';
-        const prevStatus = prevMap.get(pane.pane_id);
-        const wantsStatus =
-          (nextStatus === 'blocked' && push.prefs.notifyBlocked) ||
-          (nextStatus === 'done' && push.prefs.notifyDone);
-
-        if (prevStatus !== undefined && prevStatus !== nextStatus && wantsStatus && document.hidden) {
-          const paneTab = tabsById.get(pane.tab_id);
-          const title = getPaneTitle(pane, paneTab);
-          const agent = getAgentMeta(pane, paneTab).label;
-          const body =
-            nextStatus === 'blocked'
-              ? `${agent} needs your input in ${title}`
-              : `${agent} finished in ${title}`;
-          try {
-            const notif = new Notification(`Herdr · ${nextStatus === 'blocked' ? 'Input needed' : 'Done'}`, {
-              body,
-              icon: '/herdr-192.png',
-              tag: `herdr-${pane.pane_id}`,
-            });
-            notif.onclick = () => {
-              window.focus();
-              setSelectedPaneId(pane.pane_id);
-              setMobileScreen('session');
-              setViewMode((cur) => (cur === 'tui' ? 'clean' : cur));
-              notif.close();
-            };
-          } catch {
-            // Notification creation may fail in some standalone contexts
-          }
-        }
-      }
-    }
-
-    const nextMap = new Map<string, AgentStatus>();
-    for (const pane of panes) {
-      nextMap.set(pane.pane_id, pane.agent_status ?? 'unknown');
-    }
-    prevStatusesRef.current = nextMap;
-  }, [
-    snapshot,
-    push.subscribed,
-    push.isActive,
-    push.notificationSupported,
-    push.prefs.notifyBlocked,
-    push.prefs.notifyDone,
-    tabsById,
-  ]);
-
   const lastHandledNavIdRef = useRef<string | null>(null);
 
   const navigateToPane = useCallback(
@@ -775,7 +711,6 @@ export function App() {
       const switchingMachine = Boolean(targetMachine && targetMachine !== activeMachineId);
       if (switchingMachine && targetMachine) {
         selectMachine(targetMachine);
-        prevStatusesRef.current = new Map();
       }
 
       if (targetPane) {
@@ -943,7 +878,6 @@ export function App() {
       selectMachine(machineId);
       if (switching) {
         pendingPaneRef.current = null;
-        prevStatusesRef.current = new Map();
         setSelectedPaneId(null);
         setLightboxIndex(null);
         setMobileScreen('list');

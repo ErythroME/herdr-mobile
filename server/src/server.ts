@@ -9,6 +9,8 @@ import zlib from 'node:zlib';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { discoverMachineAgents, isSafeAgentKind } from './agent-catalog.js';
 import { ArchiveManager } from './archive-manager.js';
+import { agentNotice, type NoticeState } from './agent-notice.js';
+import { createUsageReader } from './copilot-usage.js';
 import { answerCodexQuestion } from './codex-question.js';
 import { AuthManager } from './auth.js';
 import { discoverAgentCommands } from './command-catalog.js';
@@ -163,6 +165,7 @@ export interface AppServerOptions {
   pollIdleMs?: number;
   previewRefreshMs?: number;
   transcriptReaderOptions?: TranscriptReaderOptions;
+  readCopilotUsage?: ReturnType<typeof createUsageReader>;
   agentStartDelayMs?: number;
 }
 
@@ -632,6 +635,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
   let boundPort = configuredPort;
 
   const authManager = new AuthManager(options.token);
+  const readCopilotUsage = options.readCopilotUsage ?? createUsageReader();
   const herdrClient: IHerdrClient =
     options.herdrClient ??
     new HerdrClient({
@@ -696,8 +700,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
   const agentStartDelayMs = options.agentStartDelayMs ?? 600;
 
   const machineStates = new Map<string, MachineRuntimeState>();
-  const lastKnownPaneStatus = new Map<string, string>();
-  const initializedMachines = new Set<string>();
+  const notices = new Map<string, NoticeState>();
   let periodicPreviewTimer: NodeJS.Timeout | null = null;
   let fallbackSnapshotTimer: NodeJS.Timeout | null = null;
   let pushWatchTimer: NodeJS.Timeout | null = null;
@@ -1026,7 +1029,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     previews: Record<string, string>,
   ): void {
     if (!snapshot) return;
-    const isInitialized = initializedMachines.has(machineId);
+    const runtime = getMachineState(machineId);
     const machineLabel = machineManager.getMachine(machineId)?.label ?? machineId;
     const activeKeys = new Set<string>();
 
@@ -1038,14 +1041,14 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
 
       const agent = snapshot.agents.find((a) => a.pane_id === paneId);
       const status = (pane.agent_status ?? agent?.agent_status ?? agent?.status ?? '').toLowerCase();
-      const prevStatus = lastKnownPaneStatus.get(key);
-      lastKnownPaneStatus.set(key, status);
-
-      if (isInitialized && prevStatus !== undefined && prevStatus !== status) {
-        touchPaneActivity(machineId, paneId, Date.now());
-      }
-
-      if (isInitialized && prevStatus !== status && (status === 'blocked' || status === 'done')) {
+      const codex = codexPaneAgentName(pane);
+      const remembered = runtime.codexPaneChats.get(paneId);
+      const chat = codex && remembered?.identity === codexPaneIdentity(pane, codex) ? remembered.chat : undefined;
+      const state = notices.get(key) ?? {};
+      if (state.status !== undefined && state.status !== status) touchPaneActivity(machineId, paneId, Date.now());
+      const notice = agentNotice(state, status, pane, chat);
+      notices.set(key, state);
+      if (notice) {
         const title = resolvePaneNotificationTitle(pane, snapshot);
         const preview =
           previews[paneId] ||
@@ -1055,13 +1058,15 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           (typeof agent?.summary === 'string' && agent.summary.trim()
             ? agent.summary.trim()
             : undefined);
+        broadcastToMachine(machineId, { type: 'agent_notice', machineId, paneId, title, status: notice });
         void pushManager.notifyAgentTransition(
           {
             machineId,
             machineLabel,
             paneId,
             title,
-            status,
+            status: notice,
+            turnId: chat?.turn?.id,
             preview,
           },
           { skipEndpoints: getForegroundPushEndpoints() },
@@ -1070,14 +1075,10 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     }
 
     const prefix = `${machineId}\0`;
-    for (const key of lastKnownPaneStatus.keys()) {
+    for (const key of notices.keys()) {
       if (key.startsWith(prefix) && !activeKeys.has(key)) {
-        lastKnownPaneStatus.delete(key);
+        notices.delete(key);
       }
-    }
-
-    if (!isInitialized) {
-      initializedMachines.add(machineId);
     }
   }
 
@@ -2355,6 +2356,11 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     }
 
     try {
+      if (method === 'GET' && pathname === '/api/copilot/usage') {
+        sendJson(res, 200, await readCopilotUsage());
+        return;
+      }
+
       if (method === 'GET' && pathname === '/api/machines') {
         if (url.searchParams.get('refresh') === '1') {
           const machines = await machineManager.refreshMachines();
@@ -3262,6 +3268,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
         const client = machine.client;
         const snap = mState.cachedSnapshot;
         void refreshPreviews(machine, client, snap, false).then((previews) => {
+          if (mState.cachedSnapshot !== snap) return;
+          checkPushTransitions(machineId, snap, previews);
           broadcastToMachine(machineId, {
             type: 'snapshot',
             machineId,

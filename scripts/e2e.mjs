@@ -422,6 +422,9 @@ async function startIsolatedServer(
     machines,
     pushManager,
     archiveConfigPath,
+    readCopilotUsage: async () => ({
+      usedUsd: 24.25, limitUsd: 100, resetAt: Date.now() + 86400000, updatedAt: Date.now(),
+    }),
     discoverMachines: false,
     autoConnectHerdr: false,
     staticDir: STATIC_DIR,
@@ -2205,7 +2208,7 @@ async function runSuite6(browser) {
           type: 'function_call',
           call_id: 'live-step',
           name: 'live_work_step',
-          arguments: '{}',
+          arguments: JSON.stringify({ path: 'https://example.invalid/tool-only.png' }),
         },
       },
       {
@@ -2331,7 +2334,7 @@ async function runSuite6(browser) {
       ],
     };
 
-    const codexVisible = 'OpenAI Codex (v0.1.0)\n› hello codex\n• Worked for 2s\n';
+    const codexVisible = 'https://example.invalid/terminal-only.png\nOpenAI Codex (v0.1.0)\n› hello codex\n• Worked for 2s\n';
     const copilotVisible = 'GitHub Copilot CLI v1.0\nCurrent  Sessions  Issues\n';
 
     const client = new MockHerdrClient(snapshot, {
@@ -2410,6 +2413,8 @@ async function runSuite6(browser) {
     const codexDom = await main.textContent();
     assert.ok(codexDom.includes('hello codex'));
     assert.ok(codexDom.includes(codexPreview));
+    assert.equal(await main.locator('button[title="View tool-only.png"], button[title="View terminal-only.png"]').count(), 0);
+    assert.ok(!codexDom.includes('Generated Images'));
     assert.doesNotMatch(codexDom, /oai-mem-citation|MEMORY\.md|fixture-id/);
     assert.equal(await main.locator('header p').count(), 0, 'No folder/status subtitle on mobile');
     assert.equal(await main.getByRole('button', { name: 'Session actions' }).count(), 0);
@@ -3224,6 +3229,18 @@ async function runSuite9(browser) {
     await pwaPage.setViewportSize(MOBILE_VIEWPORT);
 
     await pwaPage.getByRole('button', { name: 'Back to sessions' }).click();
+    const brand = await pwaPage.getByRole('button', { name: 'Herdr · Copilot usage' }).boundingBox();
+    assert.ok(brand);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [{ x: brand.x + 16, y: brand.y + 18 }],
+    });
+    const usage = pwaPage.getByRole('dialog', { name: 'Copilot usage' });
+    await usage.waitFor({ timeout: 3000 });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await usage.getByText('24.25%').waitFor();
+    assert.equal(await usage.getByRole('button').count(), 0);
+    await pwaPage.touchscreen.tap(12, 100);
+    await usage.waitFor({ state: 'hidden' });
     // Keep the finger down as the sheet opens, as on iOS.
     const title = pwaPage.locator('aside h3').first();
     const bounds = await title.boundingBox();
@@ -3236,6 +3253,7 @@ async function runSuite9(browser) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     assert.equal(await sheet.locator('h2').evaluate(el => getComputedStyle(el).userSelect), 'none');
     assert.equal(await pwaPage.evaluate(() => window.getSelection()?.toString()), '');
+    assert.equal(await sheet.getByRole('region', { name: 'Copilot monthly usage' }).count(), 0);
     await sheet.getByRole('button', { name: /Rename Session/ }).click();
     const rename = sheet.getByPlaceholder('Session title');
     await rename.waitFor();
@@ -4164,7 +4182,7 @@ async function runSuite12(browser) {
     // (Part 4 mobile Home checks before navigating into chat)
     assert.deepEqual(await page.locator('aside header button:visible').evaluateAll(
       (buttons) => buttons.map((button) => button.getAttribute('aria-label'))
-    ), ['Search sessions', 'Notifications', 'New Session']);
+    ), ['Herdr · Copilot usage', 'Search sessions', 'Notifications', 'New Session']);
     await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
 
     // Open NewSessionModal at 390x844: verify ARIA dialog + Launch CTA above viewport fold

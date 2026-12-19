@@ -80,6 +80,12 @@ function withMachine(path: string, machine?: string): string {
 }
 
 export const api = {
+  copilotUsage: () => request<{
+    usedUsd: number;
+    limitUsd: number | null;
+    resetAt: number;
+    updatedAt: number;
+  } | null>('/api/copilot/usage'),
   health: () => request<HealthResponse>('/api/health'),
   getMachines: () => request<MachinesResponse>('/api/machines'),
   snapshot: (machine?: string) => request<SnapshotResponse>(withMachine('/api/snapshot', machine)),

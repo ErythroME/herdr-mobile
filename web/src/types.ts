@@ -301,6 +301,7 @@ export interface PaneOutput {
 }
 
 export type HerdrServerMessage =
+  | { type: 'agent_notice'; machineId: string; paneId: string; title: string; status: 'blocked' | 'done' }
   | {
       type: 'machines';
       machines: MachineSummary[];

@@ -62,8 +62,11 @@ export function useHerdrSocket(
   enabled = true,
   pushEndpoint: string | null = null,
   /** Called after an archived_changed broadcast echoing a client archive opId is applied. */
-  onArchiveAck?: (machineId: string, paneId: string, opId: string) => void
+  onArchiveAck?: (machineId: string, paneId: string, opId: string) => void,
+  onNotice?: (notice: Extract<HerdrServerMessage, { type: 'agent_notice' }>) => void,
 ): UseHerdrSocketResult {
+  const noticeRef = useRef(onNotice);
+  noticeRef.current = onNotice;
   const onArchiveAckRef = useRef(onArchiveAck);
   onArchiveAckRef.current = onArchiveAck;
   const [socketState, setSocketState] = useState<SocketState>('connecting');
@@ -205,6 +208,9 @@ export function useHerdrSocket(
       }
 
       switch (msg.type) {
+        case 'agent_notice':
+          if (msg.machineId === activeMachineIdRef.current) noticeRef.current?.(msg);
+          break;
         case 'machines': {
           const list = Array.isArray(msg.machines) ? msg.machines : [];
           machinesRef.current = list;

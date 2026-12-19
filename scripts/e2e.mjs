@@ -2532,7 +2532,23 @@ async function runSuite6(browser) {
       '› Ask Codex to do anything',
       `  gpt-5-codex · ${cwdCodex} · Main [default]`,
     ].join('\n'));
-    await main.locator('textarea').fill('/resume');
+    const commandInput = main.locator('textarea');
+    const commands = main.getByRole('listbox', { name: 'Command suggestions' });
+    await commandInput.fill('/');
+    await commands.getByText('/subagents', { exact: true }).waitFor({ state: 'attached' });
+    await commandInput.fill('/go');
+    await commands.getByText('/goal', { exact: true }).waitFor();
+    assert.equal(await commands.getByText('/logout', { exact: true }).count(), 0);
+    await commands.getByText('/goal', { exact: true }).click();
+    assert.equal(await commandInput.inputValue(), '/goal ');
+    await commands.getByText('/goal pause', { exact: true }).waitFor();
+    assert.equal(await commands.getByRole('option').count(), 4);
+    await commandInput.fill('/goal re');
+    await commands.getByText('/goal resume', { exact: true }).click();
+    assert.equal(await commandInput.inputValue(), '/goal resume');
+    await commandInput.fill('/goal finish this task');
+    assert.equal(await commands.count(), 0);
+    await commandInput.fill('/resume');
     await main.getByRole('button', { name: 'Send message' }).click();
     await waitFor(() => client.calls.some((c) =>
       c.method === 'promptAgent' && c.args[0] === 'p-codex' && c.args[1] === '/resume'
@@ -3238,6 +3254,8 @@ async function runSuite9(browser) {
     await usage.waitFor({ timeout: 3000 });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await usage.getByText('24.25%').waitFor();
+    assert.equal(await usage.evaluate(el => getComputedStyle(el).borderWidth), '0px');
+    assert.equal(await usage.evaluate(el => getComputedStyle(el).outlineWidth), '0px');
     assert.equal(await usage.getByRole('button').count(), 0);
     await pwaPage.touchscreen.tap(12, 100);
     await usage.waitFor({ state: 'hidden' });

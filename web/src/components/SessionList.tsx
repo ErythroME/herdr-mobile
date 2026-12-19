@@ -1494,7 +1494,7 @@ export function SessionList({
           aria-label="Copilot usage"
           onClose={() => setUsageOpen(false)}
           onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
-          className="m-auto w-[calc(100%-2rem)] max-w-sm select-none rounded-2xl bg-white text-ink outline-none! backdrop:bg-ink/25 [-webkit-touch-callout:none]"
+          className="m-auto w-[calc(100%-2rem)] max-w-sm select-none rounded-2xl border-0 bg-white text-ink outline-0 backdrop:bg-ink/25 [-webkit-touch-callout:none]"
         >
           <div className="p-4">
             <CopilotUsage />

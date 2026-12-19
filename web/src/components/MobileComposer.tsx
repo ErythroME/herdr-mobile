@@ -152,13 +152,23 @@ interface ActiveCommandMatch {
 
 const commandCatalogClientCache = new Map<string, CommandHintItem[]>();
 
-function getActiveCommandToken(value: string, cursorPos: number): ActiveCommandMatch | null {
+const goalActions: CommandHintItem[] = [
+  { name: 'clear', description: 'Remove the current goal' },
+  { name: 'edit', description: 'Edit the current goal' },
+  { name: 'pause', description: 'Pause the current goal' },
+  { name: 'resume', description: 'Continue the current goal' },
+].map(action => ({ ...action, trigger: '/', command: '/goal ' + action.name, source: 'builtin' }));
+
+function getActiveCommandToken(value: string, cursorPos: number, codex: boolean): ActiveCommandMatch | null {
   const safeCursor = Math.max(0, Math.min(cursorPos, value.length));
   const before = value.slice(0, safeCursor);
   const after = value.slice(safeCursor);
   // Only activate when cursor is at the end of a token (whitespace or end of string after)
   if (after.length > 0 && !/^[\s\n]/.test(after)) {
     return null;
+  }
+  if (codex && !after && /^\/goal [a-z]*$/i.test(before)) {
+    return { trigger: '/', query: before.slice(1).toLowerCase(), start: 0, end: safeCursor };
   }
   const match = before.match(/(?:^|[\s\n])([/$][a-zA-Z0-9_.:-]*)$/);
   if (!match) return null;
@@ -175,11 +185,15 @@ function filterAndRankCommands(
   trigger: '/' | '$',
   query: string
 ): CommandHintItem[] {
-  const q = query.trim().toLowerCase();
+  const q = query.toLowerCase();
   const byTrigger = items.filter((item) => item.trigger === trigger);
-  if (!q) {
-    return byTrigger.slice(0, 30);
+  if (trigger === '/') {
+    // Never turn a partial command such as /go into an unrelated action like /logout.
+    if (q.startsWith('goal ')) return goalActions.filter(item => item.name.startsWith(q.slice(5)));
+    return byTrigger.filter(item => item.name.toLowerCase().startsWith(q))
+      .sort((a, b) => Number(b.name.toLowerCase() === q) - Number(a.name.toLowerCase() === q));
   }
+  if (!q) return byTrigger;
 
   const scored: Array<{ item: CommandHintItem; score: number }> = [];
   for (const item of byTrigger) {
@@ -201,7 +215,7 @@ function filterAndRankCommands(
   }
 
   scored.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
-  return scored.slice(0, 30).map((s) => s.item);
+  return scored.map((s) => s.item);
 }
 
 const QUICK_KEYS: { label: string; key: string; tuiOnly?: boolean }[] = [
@@ -434,8 +448,8 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
 
     const activeToken = useMemo(() => {
       if (!isAgentChatContext || hintDismissed) return null;
-      return getActiveCommandToken(text, cursorPos);
-    }, [isAgentChatContext, hintDismissed, text, cursorPos]);
+      return getActiveCommandToken(text, cursorPos, effectiveBrand === 'codex');
+    }, [isAgentChatContext, hintDismissed, text, cursorPos, effectiveBrand]);
 
     const matchingHints = useMemo(() => {
       if (!activeToken || commandHints.length === 0) return [];
@@ -817,7 +831,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
 
         setText(nextText);
         setCursorPos(nextCaret);
-        setHintDismissed(true);
+        setHintDismissed(inserted !== '/goal ');
         placeCaret(nextText, nextCaret, true);
       },
       [activeToken, text, pane, sending, isUploading, sendDraft, placeCaret]
@@ -866,7 +880,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
           if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
             const chosen = matchingHints[hintIndex] ?? matchingHints[0];
             // If the user already typed the exact full command (e.g. "/model"), Enter submits it directly!
-            if (chosen && text.trim().toLowerCase() !== chosen.command.toLowerCase()) {
+            if (chosen && !activeToken?.query.startsWith('goal ') && text.trim().toLowerCase() !== chosen.command.toLowerCase()) {
               e.preventDefault();
               applyHintSelection(chosen, false);
               return;
@@ -884,7 +898,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
           }
         }
       },
-      [handleSubmit, isShellPane, showHintMenu, matchingHints, hintIndex, applyHintSelection, text]
+      [handleSubmit, isShellPane, showHintMenu, matchingHints, hintIndex, applyHintSelection, text, activeToken]
     );
 
     const handleLiveCompositionStart = useCallback(() => {
@@ -1244,7 +1258,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                               {item.description}
                             </span>
                           </button>
-                          {item.trigger === '/' && (
+                          {item.trigger === '/' && !['/delete', '/logout', '/approve', '/goal clear'].includes(item.command) && (
                             <button
                               type="button"
                               onMouseDown={(e) => e.preventDefault()}

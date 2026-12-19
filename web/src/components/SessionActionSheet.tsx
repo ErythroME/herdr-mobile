@@ -26,8 +26,7 @@ interface SessionActionSheetProps {
   onToggleArchive: (pane: PaneInfo, nextArchived: boolean) => Promise<void>;
   onRename: (pane: PaneInfo, label: string) => Promise<void>;
   onFocusDesktop: (pane: PaneInfo) => Promise<void>;
-  onOpenTerminal?: (paneId: string) => void;
-  remote: boolean;
+  onOpenFullHerdr?: (paneId: string) => void;
   onClosePane: (pane: PaneInfo) => Promise<void>;
 }
 
@@ -43,8 +42,7 @@ export function SessionActionSheet({
   onToggleArchive,
   onRename,
   onFocusDesktop,
-  onOpenTerminal,
-  remote,
+  onOpenFullHerdr,
   onClosePane,
 }: SessionActionSheetProps) {
   const desktopControls = useDesktopControls();
@@ -331,20 +329,20 @@ export function SessionActionSheet({
             </button>
           )}
 
-          {!desktopControls && onOpenTerminal && (
+          {!desktopControls && onOpenFullHerdr && (
             <button
               type="button"
               disabled={isBusy}
               onClick={() => {
                 onClose();
-                onOpenTerminal(pane.pane_id);
+                onOpenFullHerdr(pane.pane_id);
               }}
               className="flex w-full items-center gap-3.5 text-left text-base font-medium text-ink disabled:opacity-50"
             >
               <div className="flex h-10 w-10 shrink-0 items-center justify-center">
                 <Terminal className="h-4 w-4" />
               </div>
-              {remote ? 'Open full Herdr' : 'Open terminal'}
+              Open full Herdr
             </button>
           )}
 

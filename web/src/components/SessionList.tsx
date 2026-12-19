@@ -1513,8 +1513,7 @@ export function SessionList({
         onToggleArchive={onArchivePane}
         onRename={onRenamePane}
         onFocusDesktop={onFocusPaneDesktop}
-        onOpenTerminal={onOpenRawTui}
-        remote={activeMachineId !== 'local'}
+        onOpenFullHerdr={isRemoteMachine ? onOpenRawTui : undefined}
         onClosePane={onClosePane}
       />
     </div>

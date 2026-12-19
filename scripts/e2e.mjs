@@ -2840,7 +2840,7 @@ async function runSuite7(browser) {
     );
 
     // Only desktop offers the separate snapshot view.
-    const terminalTab = page.locator('main header button', { hasText: /^Terminal$/ });
+    const terminalTab = page.locator('main header button[aria-pressed]', { hasText: /^Terminal$/ });
     assert.equal(await terminalTab.count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Session actions' }).count(), 0);
     await page.setViewportSize({ width: 800, height: 700 });
@@ -2898,11 +2898,8 @@ async function runSuite7(browser) {
     await page.locator('main header h2').waitFor();
     // 3. TUI on a session opens THAT session (not whatever the computer's Herdr TUI shows).
     const sessionTitle = (await page.locator('main header h2').innerText()).trim();
-    const openSessionTerminal = async () => {
-      await page.getByRole('button', { name: 'Back to sessions' }).click();
-      await page.locator('aside [role="button"]').first().click({ button: 'right' });
-      await page.getByRole('button', { name: 'Open terminal', exact: true }).click();
-    };
+    const openSessionTerminal = () =>
+      page.locator('main header').getByRole('button', { name: 'Open terminal' }).click();
     await openSessionTerminal();
     await waitFor(() => panes.streams.length === 1, { label: 'TUI opened the session pane stream' });
     assert.equal(panes.streams[0].opts.paneId, 'p-shell');
@@ -3277,7 +3274,17 @@ async function runSuite9(browser) {
     await rename.waitFor();
     assert.equal(await rename.evaluate(el => getComputedStyle(el).userSelect), 'text');
     await rename.press('Escape');
-    await pwaPage.getByRole('button', { name: 'Open terminal', exact: true }).click();
+    assert.equal(await sheet.getByRole('button', { name: 'Open terminal' }).count(), 0);
+    await sheet.getByRole('button', { name: 'Close actions' }).click();
+    await title.tap();
+    await pwaPage.setViewportSize({ width: 320, height: 568 });
+    const openTerminal = pwaPage.locator('main header').getByRole('button', { name: 'Open terminal' });
+    await openTerminal.waitFor();
+    const titleBox = await pwaPage.locator('main header h2').boundingBox();
+    const actionBox = await openTerminal.boundingBox();
+    assert.ok(titleBox.width > 0 && titleBox.x + titleBox.width <= actionBox.x);
+    assert.ok(actionBox.x + actionBox.width <= 320);
+    await openTerminal.click();
     await pwaPage.getByRole('button', { name: 'Back to chat' }).waitFor();
     const termHeader = await pwaPage.locator('main header').evaluate((el) => {
       const cs = window.getComputedStyle(el);
@@ -3286,7 +3293,7 @@ async function runSuite9(browser) {
     assert.equal(termHeader.position, 'relative', `Expected Term header position: relative, got ${termHeader.position}`);
     assert.equal(termHeader.paddingTop, '47px');
 
-    await assertNoHorizontalOverflow(pwaPage, MOBILE_VIEWPORT.width);
+    await assertNoHorizontalOverflow(pwaPage, 320);
     pwaCtx.assertNoErrors();
 
     // Part B: Regular non-standalone Safari keeps headerPaddingTop === '0px'

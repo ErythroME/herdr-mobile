@@ -6,6 +6,7 @@ import {
   Command,
   Copy,
   Globe,
+  MessageSquare,
   Minus,
   Monitor,
   MoreHorizontal,
@@ -1309,7 +1310,20 @@ export function App() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              {viewMode === 'tui' ? (
+              {!desktopControls && tuiPaneId ? (
+                <button
+                  type="button"
+                  aria-label={viewMode === 'tui' ? 'Back to chat' : 'Open terminal'}
+                  onClick={() => viewMode === 'tui' ? setViewMode('clean') : handleOpenRawTui(tuiPaneId)}
+                  className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-accent active:bg-subtle"
+                >
+                  {viewMode === 'tui' ? (
+                    <><MessageSquare aria-hidden className="h-4 w-4" />Chat</>
+                  ) : (
+                    <><Terminal aria-hidden className="h-4 w-4" />Terminal</>
+                  )}
+                </button>
+              ) : viewMode === 'tui' ? (
                 <button
                   type="button"
                   onClick={() => setViewMode('clean')}

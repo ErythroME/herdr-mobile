@@ -182,7 +182,7 @@ export function SessionActionSheet({
       role="dialog"
       aria-modal="true"
       aria-label="Session actions"
-      className="modal-viewport z-50 flex items-end justify-center bg-ink/25 backdrop-blur-sm sm:items-center sm:p-4"
+      className="modal-viewport z-50 flex select-none [-webkit-touch-callout:none] items-end justify-center bg-ink/25 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={() => {
         if (!isBusy) onClose();
       }}
@@ -296,7 +296,7 @@ export function SessionActionSheet({
                     }
                   }}
                   placeholder="Session title"
-                  className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 text-[16px] text-ink placeholder:text-muted focus:border-violet-400/50 focus:outline-none sm:h-10 sm:text-[13.5px]"
+                  className="h-11 min-w-0 flex-1 select-text [-webkit-touch-callout:default] rounded-xl border border-line bg-white px-3 text-[16px] text-ink placeholder:text-muted focus:border-violet-400/50 focus:outline-none sm:h-10 sm:text-[13.5px]"
                 />
                 <button
                   type="submit"

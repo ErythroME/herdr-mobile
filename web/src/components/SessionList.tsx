@@ -604,7 +604,11 @@ export function SessionList({
         tabIndex={0}
         onTouchStart={(e) => handleCardTouchStart(pane.pane_id, e)}
         onTouchMove={handleCardTouchMove}
-        onTouchEnd={clearLongPress}
+        onTouchEnd={(e) => {
+          // The sheet now sits under the finger. Don't turn the release into a tap on it.
+          if (longPressTriggeredRef.current && e.cancelable) e.preventDefault();
+          clearLongPress();
+        }}
         onTouchCancel={clearLongPress}
         onPointerDown={(e) => handleCardPointerDown(pane.pane_id, e)}
         onPointerMove={handleCardPointerMove}

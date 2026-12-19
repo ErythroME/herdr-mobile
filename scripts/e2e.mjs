@@ -3216,7 +3216,23 @@ async function runSuite9(browser) {
     await pwaPage.setViewportSize(MOBILE_VIEWPORT);
 
     await pwaPage.getByRole('button', { name: 'Back to sessions' }).click();
-    await pwaPage.locator('aside h3').first().click({ button: 'right' });
+    // Keep the finger down as the sheet opens, as on iOS.
+    const title = pwaPage.locator('aside h3').first();
+    const bounds = await title.boundingBox();
+    assert.ok(bounds);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [{ x: bounds.x + 10, y: bounds.y + bounds.height / 2 }],
+    });
+    const sheet = pwaPage.getByRole('dialog', { name: 'Session actions' });
+    await sheet.waitFor({ state: 'visible', timeout: 3000 });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.equal(await sheet.locator('h2').evaluate(el => getComputedStyle(el).userSelect), 'none');
+    assert.equal(await pwaPage.evaluate(() => window.getSelection()?.toString()), '');
+    await sheet.getByRole('button', { name: /Rename Session/ }).click();
+    const rename = sheet.getByPlaceholder('Session title');
+    await rename.waitFor();
+    assert.equal(await rename.evaluate(el => getComputedStyle(el).userSelect), 'text');
+    await rename.press('Escape');
     await pwaPage.getByRole('button', { name: 'Open terminal', exact: true }).click();
     await pwaPage.getByRole('button', { name: 'Back to chat' }).waitFor();
     const termHeader = await pwaPage.locator('main header').evaluate((el) => {

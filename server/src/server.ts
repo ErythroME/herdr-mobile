@@ -48,6 +48,7 @@ import {
   isFreshPiScreen,
   isPiAgentName,
   normalizeFsPath,
+  readCodexTranscript,
   readPaneTranscript,
   readRemotePaneTranscript,
   type ChatTranscript,
@@ -827,8 +828,23 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
         ...(visibleText !== undefined ? { visibleText } : {}),
         ...(sharesCwdWithSameAgentPane(machine.id, pane) ? { sharedCwd: true } : {}),
       };
-      const chat = await readPaneTranscript(pane, opts);
-      return visibleText === undefined ? chat : reconcileCodexPaneChat(machine.id, pane, visibleText, chat);
+      // A terminal dump in another agent's tool output can match the entire viewport.
+      // Live Codex panes must never select a transcript by content or directory recency.
+      if (codexPaneAgentName(pane)) {
+        const paneId = pane.pane_id ?? pane.id;
+        const reported = pane.agent_session?.value?.trim();
+        const fresh = isFreshCodexScreen(visibleText);
+        const picker = isCodexSessionPickerScreen(visibleText);
+        const resumed = !reported && paneId && !fresh && !picker
+          ? await machine.client?.getCodexResumeId?.(paneId).catch(() => null)
+          : null;
+        const id = reported || resumed;
+        const chat = id && !fresh
+          ? await readCodexTranscript(id, reported ? pane.agent_session?.kind : 'id', opts)
+          : null;
+        return reconcileCodexPaneChat(machine.id, pane, visibleText ?? '', chat);
+      }
+      return readPaneTranscript(pane, opts);
     }
     if (machine.target && !machine.isCustomClient) {
       return readRemotePaneTranscript(machine.target, pane);

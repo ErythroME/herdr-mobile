@@ -101,6 +101,7 @@ class MockHerdrClient extends EventEmitter implements IHerdrClient {
   version: string | null = '0.9.1';
   protocol: string | number | null = 2;
   calls: RecordedCall[] = [];
+  getCodexResumeId?: (paneId: string) => Promise<string | null>;
   failAgentPromptWith: Error | null = null;
   failStartAgentWith: Error | null = null;
   failRenameTabWith: Error | null = null;
@@ -4334,11 +4335,15 @@ describe('Codex new sessions never show another session’s chat', () => {
         await fetch(`${baseUrl}/api/snapshot`);
         assert.equal(await chatOf('pane-busy'), null, 'a linked pane in the folder also rules out guessing');
 
-        // With only one Codex pane in the folder, its newest session is still the best guess.
+        // Even an exact copy of another pane's screen is not evidence of ownership.
+        const copied = '› OLDER_SESSION_PROMPT\n• older answer';
+        mock.paneContent['pane-busy'] = { ansi: copied, clean: copied };
+        assert.equal(await chatOf('pane-busy'), null);
         mock.snapshot.panes = [codexPane('pane-busy')];
         await fetch(`${baseUrl}/api/snapshot`);
-        const alone = await chatOf('pane-busy');
-        assert.equal(alone?.messages[0]?.text, 'OLDER_SESSION_PROMPT');
+        assert.equal(await chatOf('pane-busy'), null, 'a folder alone cannot identify a session');
+        mock.getCodexResumeId = async id => id === 'pane-busy' ? 'older' : null;
+        assert.equal((await chatOf('pane-busy'))?.messages[0]?.text, 'OLDER_SESSION_PROMPT');
       } finally {
         await app.close();
       }
@@ -8271,6 +8276,7 @@ describe('Codex /resume cross-CWD, old date folders, stale agent_session, and ad
         { pane_id: 'pane-cold', workspace_id: 'ws-1', tab_id: 'tab-1', agent: 'codex', cwd: repoCwd, pid: 103 },
       ];
       mock.snapshot.agents = [];
+      mock.getCodexResumeId = async id => id === 'pane-cx' ? 'target-chat' : null;
       const setScreen = (paneId: string, text: string) => {
         mock.paneContent[paneId] = { ansi: text, clean: text };
       };
@@ -8293,12 +8299,14 @@ describe('Codex /resume cross-CWD, old date folders, stale agent_session, and ad
         ((await (await fetch(`${base}/api/pane/${paneId}/messages`)).json()) as {
           chat: { sessionId: string; lastPreview: string } | null;
         }).chat;
-      const targetId = 'rollout-2026-12-17T09-00-00-target-chat';
+      const targetId = 'target-chat';
       try {
         let pv = await previews();
         assert.equal((await chatOf('pane-cx'))?.sessionId, targetId);
-        assert.equal((await chatOf('pane-stale'))?.sessionId, targetId);
+        assert.equal((await chatOf('pane-stale'))?.sessionId, 'stale-agent-chat');
         const targetPreview = pv['pane-cx'];
+        const linkedPreview = pv['pane-stale'];
+        assert.notEqual(linkedPreview, targetPreview);
         assert.ok(targetPreview);
         // Cold picker: no mapping => no unrelated chat and no picker row text in the preview.
         assert.equal(await chatOf('pane-cold'), null);
@@ -8310,16 +8318,16 @@ describe('Codex /resume cross-CWD, old date folders, stale agent_session, and ad
           setScreen('pane-stale', screen);
           pv = await previews();
           assert.equal(pv['pane-cx'], targetPreview);
-          assert.equal(pv['pane-stale'], targetPreview, 'stale agent_session must not replace the resumed chat');
+          assert.equal(pv['pane-stale'], linkedPreview, 'another pane’s visible text cannot override a linked session');
           assert.equal((await chatOf('pane-cx'))?.sessionId, targetId);
-          assert.equal((await chatOf('pane-stale'))?.sessionId, targetId);
+          assert.equal((await chatOf('pane-stale'))?.sessionId, 'stale-agent-chat');
         }
 
         // A blank read neither remembers nor forgets.
         setScreen('pane-stale', '');
         await chatOf('pane-stale');
         setScreen('pane-stale', picker);
-        assert.equal((await chatOf('pane-stale'))?.sessionId, targetId);
+        assert.equal((await chatOf('pane-stale'))?.sessionId, 'stale-agent-chat');
 
         // A terminal identity change invalidates the mapping.
         mock.snapshot.panes[0].pid = 201;
@@ -8337,7 +8345,7 @@ describe('Codex /resume cross-CWD, old date folders, stale agent_session, and ad
 
         // Leaving the picker resumes normal resolution.
         setScreen('pane-stale', longTail);
-        assert.equal((await chatOf('pane-stale'))?.sessionId, targetId);
+        assert.equal((await chatOf('pane-stale'))?.sessionId, 'stale-agent-chat');
 
         // A positively identified welcome banner serves neither the stale Herdr session nor the
         // newest same-cwd chat, and clears the remembered mapping.

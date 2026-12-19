@@ -1939,7 +1939,7 @@ const CODEX_RESUME_PICKER = [
 ].join('\n');
 
 // ---------------------------------------------------------------------------
-// Suite 6: Structured Transcripts for Claude, Codex (cwd fallback), & Copilot (events.jsonl)
+// Suite 6: Structured Transcripts for Claude, Codex (linked session), & Copilot (events.jsonl)
 // ---------------------------------------------------------------------------
 
 async function runSuite6(browser) {
@@ -2014,7 +2014,7 @@ async function runSuite6(browser) {
       },
     ]);
 
-    // 2. Codex fixture (NO agent_session on pane -> resolved via cwd + visibleText!)
+    // 2. Codex fixture with a session explicitly linked to its pane
     const codexDayDir = ensureDir(path.join(codexSessionsDir, '2026', '12', '14'));
     const codexFile = path.join(codexDayDir, 'rollout-2026-12-14-codex-s6.jsonl');
     const codexLines = [
@@ -2309,7 +2309,7 @@ async function runSuite6(browser) {
           cwd: cwdCodex,
           agent: 'codex',
           agent_status: 'idle',
-          agent_session: undefined,
+          agent_session: { agent: 'codex', kind: 'id', value: 'codex-s6' },
         },
         {
           pane_id: 'p-copilot',
@@ -2372,7 +2372,7 @@ async function runSuite6(browser) {
       'An answered AskUserQuestion must not offer tap-to-send options',
     );
 
-    // Check Codex (cwd fallback without agent_session)
+    // Check Codex (linked session)
     await back.click();
     const codexCard = page.locator('aside [role="button"]', { hasText: 'Codex Task' });
     const codexReply = main.locator('.md-content strong', { hasText: 'Codex' });
@@ -4740,7 +4740,7 @@ const SUITES = [
     run: runSuite5,
   },
   {
-    name: 'Structured Transcripts for Claude, Codex (cwd fallback), & Copilot (events.jsonl) (390x844)',
+    name: 'Structured Transcripts for Claude, Codex (linked session), & Copilot (events.jsonl) (390x844)',
     run: runSuite6,
   },
   {

@@ -531,6 +531,10 @@ export function App() {
     if (hasLiveOutput || !activeCacheKey) return null;
     const saved = peekCachedTranscript(activeCacheKey);
     const current = { agent: activeRefAgent, cwd: activeRefCwd, session: activeRefSession };
+    if (saved?.chat.source === 'codex' &&
+        (!activeRefSession || saved.ref?.session !== activeRefSession || saved.chat.sessionId !== activeRefSession)) {
+      return null;
+    }
     return saved && cachedTranscriptFits(saved.ref, current) ? saved.chat : null;
   }, [hasLiveOutput, activeCacheKey, activeRefAgent, activeRefCwd, activeRefSession, cachedTranscriptVersion]);
   const displayedChat = useMemo(() => {

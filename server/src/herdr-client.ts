@@ -397,6 +397,24 @@ export class HerdrClient extends EventEmitter implements IHerdrClient {
     };
   }
 
+  async getCodexResumeId(paneId: string): Promise<string | null> {
+    const res = await this.rpc<{
+      process_info?: { foreground_processes?: { argv?: string[] }[] };
+    }>('pane.process_info', { pane_id: paneId }, 1500);
+    const ids = new Set<string>();
+    for (const { argv } of res.process_info?.foreground_processes ?? []) {
+      if (!argv?.length) continue;
+      const offset = /(?:^|[\\/])node(?:\.exe)?$/i.test(argv[0]) ? 1 : 0;
+      if (!/(?:^|[\\/])codex(?:\.exe|\.js)?$/i.test(argv[offset] ?? '')) continue;
+      const args = argv.slice(offset + 1);
+      const i = args.findIndex(arg => !arg.startsWith('-'));
+      if (args[i] !== 'resume' || args.slice(0, i).includes('--')) continue;
+      const id = args[i + 1];
+      if (/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) ids.add(id);
+    }
+    return ids.size === 1 ? [...ids][0] : null;
+  }
+
   async readPane(paneId: string, opts: PaneReadOptions = {}): Promise<string> {
     const params: Record<string, unknown> = {
       pane_id: paneId,

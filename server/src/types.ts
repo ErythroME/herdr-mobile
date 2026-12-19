@@ -153,6 +153,7 @@ export interface IHerdrClient {
   getVersionInfo(): { version: string | null; protocol: string | number | null };
   ping(): Promise<{ ok: boolean; version?: string; protocol?: string | number }>;
   getSnapshot(): Promise<HerdrSnapshot>;
+  getCodexResumeId?(paneId: string): Promise<string | null>;
   readPane(paneId: string, opts?: PaneReadOptions): Promise<string>;
   sendKeys(paneId: string, keys: string[]): Promise<void>;
   sendText(paneId: string, text: string): Promise<void>;

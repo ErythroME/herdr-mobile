@@ -513,6 +513,9 @@ export function App() {
   const activeTab = activePane ? tabsById.get(activePane.tab_id) : undefined;
   const activeOutput = activePane ? paneOutputs[activePane.pane_id] : undefined;
   const activeChat = activeOutput?.chat ?? null;
+  const codexQueued = activePane?.agent_status === 'working' &&
+    (activeChat?.source === 'codex' || activePane.agent === 'codex') &&
+    /^\s*(?:•\s*)?Messages to be submitted after next tool call\b/im.test(activeOutput?.clean ?? '');
   const activeCleanText = activePane
     ? (activeOutput?.clean ?? previews[activePane.pane_id] ?? '')
     : '';
@@ -1629,6 +1632,7 @@ export function App() {
                 clean={activeCleanText}
                 onCopyResponse={(text) => void copyText(text, 'Response copied')}
                 chat={displayedChat}
+                queued={codexQueued}
                 chatIsCached={!activeChat && Boolean(cachedChat)}
                 onReadPaneText={handleReadActivePaneText}
                 pane={activePane}
@@ -1723,6 +1727,8 @@ export function App() {
           onSendKeys={handleSendKeys}
           onSendText={handleSendText}
           onSendRawInput={handleSendRawInput}
+          liveChat={activeChat}
+          codexQueued={codexQueued}
           agentSettings={displayedChat?.settings ?? null}
           agentSettingsCached={!activeChat && Boolean(cachedChat)}
         />

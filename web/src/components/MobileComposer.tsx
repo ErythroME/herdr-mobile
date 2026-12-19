@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useDesktopControls } from '../hooks/useDesktopControls';
 import { api } from '../api';
-import type { ChatSettings, CommandHintItem, PaneInfo, TabInfo, ViewMode } from '../types';
+import type { ChatMessage, ChatTranscript, ChatSettings, CommandHintItem, PaneInfo, TabInfo, ViewMode } from '../types';
 import { getAgentMeta, KEY_TO_ANSI, type AgentBrand } from '../utils/format';
 import { formatModelEffort, modelPickerCommand } from '../utils/agentSettings';
 
@@ -64,12 +64,17 @@ function getUploadFileName(file: File): string {
   return `screenshot-${Date.now()}.${ext}`;
 }
 
+function messageKey(message: ChatMessage) {
+  return JSON.stringify([message.id, message.timestamp]);
+}
+
 interface Draft {
   text: string;
   attachments: UploadedAttachment[];
   uploadingCount: number;
   uploadError: string | null;
   sendError?: string;
+  receipt?: { prompt: string; session?: string; after?: string; sentAt: number };
   sending: boolean;
 }
 
@@ -114,7 +119,7 @@ function readDrafts() {
 
 function isEmptyDraft(d: Draft): boolean {
   return (
-    !d.text && d.attachments.length === 0 && d.uploadingCount === 0 && !d.uploadError && !d.sending
+    !d.text && d.attachments.length === 0 && d.uploadingCount === 0 && !d.uploadError && !d.sending && !d.receipt
   );
 }
 
@@ -131,6 +136,8 @@ interface MobileComposerProps {
   onSendRawInput: (data: string) => boolean;
   /** The model and reasoning effort the agent is set to use now, from its transcript. */
   agentSettings?: ChatSettings | null;
+  liveChat: ChatTranscript | null;
+  codexQueued: boolean;
   /** The settings come from the saved copy shown until the live transcript arrives. */
   agentSettingsCached?: boolean;
 }
@@ -336,6 +343,8 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
       onSendRawInput,
       agentSettings,
       agentSettingsCached,
+      liveChat,
+      codexQueued,
       draft,
       updateDraft,
     },
@@ -665,8 +674,37 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
 
     // Shared by Send and Run. Clears only what was sent, so edits made while
     // sending survive. Never rejects.
+    const receipt = draft.receipt;
+    const [late, setLate] = useState(false);
+    useEffect(() => {
+      setLate(false);
+      if (!receipt || codexQueued) return;
+      const timer = window.setTimeout(() => setLate(true), Math.max(0, receipt.sentAt + 12000 - Date.now()));
+      return () => window.clearTimeout(timer);
+    }, [receipt, codexQueued]);
+
+    useEffect(() => {
+      if (!receipt || liveChat?.source !== 'codex') return;
+      const changed = receipt.session && receipt.session !== liveChat.sessionId;
+      const users = liveChat.messages.filter(m => m.role === 'user');
+      const baseline = users.findIndex(m => messageKey(m) === receipt.after);
+      const received = !changed && users.some((m, i) =>
+        (baseline >= 0 ? i > baseline : Date.parse(m.timestamp ?? '') >= receipt.sentAt) &&
+        m.text.trim().replace(/\r\n/g, '\n') === receipt.prompt
+      );
+      if (!received && !changed) return;
+      updateDraft(d => d.receipt === receipt ? { ...d, receipt: undefined } : d, true);
+      if (received) flashFeedback('Codex received');
+    }, [receipt, liveChat, updateDraft, flashFeedback]);
+
     const sendDraft = useCallback(
       async (prompt: string, sentAttachments: UploadedAttachment[], label: string) => {
+        const track = effectiveBrand === 'codex' && viewMode === 'clean' && !prompt.startsWith('/');
+        const lastUser = liveChat?.messages.filter(m => m.role === 'user').at(-1);
+        const pending = track ? {
+          prompt: prompt.replace(/\r\n/g, '\n'), session: liveChat?.sessionId,
+          after: lastUser && messageKey(lastUser), sentAt: Date.now(),
+        } : undefined;
         const sentText = text;
         const sentError = uploadError;
         const sentIds = new Set(sentAttachments.map((a) => a.id));
@@ -677,13 +715,14 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
             (d) => ({
               ...d,
               sending: false,
+              receipt: pending ?? d.receipt,
               text: d.text === sentText ? '' : d.text,
               attachments: d.attachments.filter((a) => !sentIds.has(a.id)),
               uploadError: d.uploadError === sentError ? null : d.uploadError,
             }),
             true
           );
-          flashFeedback(label);
+          if (!track) flashFeedback(label);
         } catch {
           updateDraft((d) => ({
             ...d,
@@ -692,7 +731,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
           }), true);
         }
       },
-      [text, uploadError, updateDraft, onSendPrompt, flashFeedback]
+      [text, uploadError, updateDraft, onSendPrompt, flashFeedback, effectiveBrand, viewMode, liveChat]
     );
 
     const openModelPicker = useCallback(async () => {
@@ -725,8 +764,8 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
       if (trimmed.startsWith('/')) {
         textareaRef.current?.blur();
       }
-      await sendDraft(finalPrompt, attachments, 'Sent');
-    }, [text, attachments, pane, sending, isUploading, sendDraft]);
+      await sendDraft(finalPrompt, attachments, isAgentChatContext ? 'Sent to Herdr' : 'Sent');
+    }, [text, attachments, pane, sending, isUploading, sendDraft, isAgentChatContext]);
 
     // Caret placement for programmatic edits, applied in the commit that renders
     // `text` (or immediately if the textarea already shows it). Dropped if the
@@ -971,6 +1010,16 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     return (
       <div className="shrink-0 border-t border-line bg-canvas/95 px-3 pt-2 pb-[var(--composer-safe-bottom,max(0.6rem,env(safe-area-inset-bottom)))] backdrop-blur-xl">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+          {codexQueued && isAgentChatContext && (
+            <p role="status" className="px-1 text-xs text-muted">
+              Message queued. Codex will read it after the current tool finishes.
+            </p>
+          )}
+          {receipt && !codexQueued && isAgentChatContext && !draft.sendError && (
+            <p role="status" className="px-1 text-xs text-muted">
+              {late ? 'Codex receipt unconfirmed. Check before resending.' : 'Sent to Herdr · Waiting for Codex'}
+            </p>
+          )}
           {draft.sendError && (
             <p role="alert" className="px-1 text-xs text-rose-800">{draft.sendError}</p>
           )}

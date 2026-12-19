@@ -873,7 +873,7 @@ async function runSuite1(browser) {
     await waitFor(() => Boolean(acceptSend), { label: 'retry is in flight' });
     await composer.fill('next draft');
     acceptSend();
-    await page.getByText('Sent', { exact: true }).waitFor();
+    await page.getByText('Sent to Herdr', { exact: true }).waitFor();
     assert.equal(await composer.inputValue(), 'next draft', 'Acknowledging an older message must not erase new edits');
     client.promptAgent = async () => {};
     await send.click();
@@ -2453,6 +2453,31 @@ async function runSuite6(browser) {
     const qCard = main.getByTestId('structured-question-card');
     await qCard.waitFor({ state: 'visible' });
     assert.equal(await qCard.getByTestId('structured-question-option').count(), 3);
+    // Wait for the actual changed viewport before testing continuity, not the previous render.
+    const showCodex = async (clean) => {
+      const received = socket.waitForEvent('framereceived', ({ payload }) => {
+        const msg = JSON.parse(String(payload));
+        return msg.type === 'pane_output' && msg.paneId === 'p-codex' && msg.clean === clean;
+      });
+      client.paneContent['p-codex'] = { ansi: clean, clean };
+      await received;
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      assert.ok(await codexReply.isVisible(), 'Codex viewport change displaced the structured reply');
+      assert.ok((await main.textContent()).includes('hello codex'), 'Codex lost the original prompt');
+    };
+    const openPicker = [
+      '• Queued follow-up inputs', 'Choose a plan', '› 1. Inspect layout',
+      '  2. Review diff', '  3. Run tests', '  4. Other',
+      'enter submit   ctrl+] skip   shift+→ main prompt',
+    ].join('\n');
+    await showCodex(openPicker);
+    assert.equal(await qCard.getByTestId('structured-question-option').count(), 3);
+    assert.equal(await main.getByTestId('interactive-command-panel').count(), 0);
+    await showCodex(openPicker.replace('Choose a plan', 'Different question'));
+    await main.getByTestId('interactive-command-panel').waitFor();
+    assert.equal(await qCard.count(), 0);
+    await showCodex(codexVisible);
+    await qCard.waitFor();
     const setScreen = (clean) => { client.paneContent['p-codex'] = { ansi: clean, clean }; };
     setScreen('• Queued follow-up inputs\n  ? 1 question\n  shift+← to answer\n› Draft');
     const originalKeys = client.sendKeys.bind(client);
@@ -2495,18 +2520,6 @@ async function runSuite6(browser) {
       { label: 'Codex composer ⇧← button sends Shift+Left key' },
     );
 
-    // Wait for the actual changed viewport before testing continuity, not the previous render.
-    const showCodex = async (clean) => {
-      const received = socket.waitForEvent('framereceived', ({ payload }) => {
-        const msg = JSON.parse(String(payload));
-        return msg.type === 'pane_output' && msg.paneId === 'p-codex' && msg.clean === clean;
-      });
-      client.paneContent['p-codex'] = { ansi: clean, clean };
-      await received;
-      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-      assert.ok(await codexReply.isVisible(), 'Codex viewport change displaced the structured reply');
-      assert.ok((await main.textContent()).includes('hello codex'), 'Codex lost the original prompt');
-    };
     await showCodex([
       ...Array.from({ length: 37 }, (_, i) => `  + const sample${i} = ${i};`),
       '› Ask Codex to do anything',
@@ -2662,6 +2675,25 @@ async function runSuite6(browser) {
       client.readPane = readPaneBeforeGate;
       await cachedBadge.waitFor({ state: 'hidden', timeout: 8000 });
       await main2.locator('button[data-testid="structured-question-option"]').first().waitFor({ state: 'visible' });
+
+      // An identical old prompt and an HTTP ACK are not a receipt from Codex.
+      const input = main2.locator('textarea');
+      await input.fill('hello codex');
+      await main2.getByRole('button', { name: 'Send message', exact: true }).click();
+      const pending = main2.getByText('Sent to Herdr · Waiting for Codex');
+      await pending.waitFor({ timeout: 5000 });
+      await input.fill('next unsent edit');
+      const appendPrompt = (text) => fs.appendFileSync(codexFile, JSON.stringify({
+        timestamp: new Date().toISOString(), type: 'response_item',
+        payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] },
+      }) + '\n');
+      appendPrompt('different desktop message');
+      await main2.getByText('different desktop message', { exact: true }).waitFor({ timeout: 5000 });
+      assert.ok(await pending.isVisible());
+      appendPrompt('hello codex');
+      await main2.getByText('Codex received', { exact: true }).waitFor({ timeout: 5000 });
+      assert.equal(await pending.count(), 0);
+      assert.equal(await input.inputValue(), 'next unsent edit');
 
       // Pressing on a session card starts fetching its transcript before the tap lands.
       await main2.getByRole('button', { name: 'Back to sessions' }).click();

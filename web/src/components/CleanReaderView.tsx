@@ -56,6 +56,7 @@ interface CleanReaderViewProps {
   onReadPaneText?: () => Promise<string | null>;
   /** `chat` is a saved copy from an earlier visit, shown until the live transcript arrives. */
   chatIsCached?: boolean;
+  queued: boolean;
 }
 
 type Block =
@@ -1120,6 +1121,7 @@ export function CleanReaderView({
   onCopyResponse,
   onReadPaneText,
   chatIsCached = false,
+  queued,
 }: CleanReaderViewProps) {
   const desktopControls = useDesktopControls();
   const renderResponse = (text: string) => (
@@ -1384,9 +1386,6 @@ export function CleanReaderView({
   }, [chat?.messages, desktopControls]);
   const isWorking = pane.agent_status === 'working';
   const isBlocked = pane.agent_status === 'blocked';
-  // Queued messages are visible in Codex's live pane before they enter its transcript.
-  const queued = effectiveBrand === 'codex' && isWorking &&
-    /^\s*(?:•\s*)?Messages to be submitted after next tool call\b/im.test(clean);
   const liveTerminalErrors = useMemo(
     () => (isAiAgent ? extractLiveTerminalErrors(clean) : []),
     [isAiAgent, clean]
@@ -1482,6 +1481,18 @@ export function CleanReaderView({
   // Only the current turn can be waiting for a reply.
   const lastPrompt = chat?.messages.map((message) => message.role).lastIndexOf('user') ?? -1;
   const currentSteps = turnSteps.slice(lastPrompt + 1);
+  // Only replace a live picker when the structured card can submit this exact question.
+  const pickerText = interactivePanel?.isInteractive && !chatIsCached && onAnswerCodex &&
+    /enter\s+submit\b.*shift\s*\+\s*(?:→|right)\s+main prompt/i.test(clean)
+    ? clean.split(/Queued follow-up inputs/i).at(-1)?.replace(/\s+/g, '') : null;
+  const pickerQuestion = pickerText && currentSteps.flatMap(({ pinned }) => pinned).find(tool => {
+    if (tool.name !== 'request_user_input_async' || tool.status === 'error') return false;
+    const groups = parseStructuredQuestionTool(tool)?.groups;
+    if (groups?.length !== 1 || !groups[0].options.length) return false;
+    const { title, options } = groups[0];
+    const numbered = options.map((opt, i) => String(i + 1) + '.' + opt.label).join('');
+    return pickerText.replace(/[›❯>](?=\d+\.)/g, '').includes((title + numbered).replace(/\s+/g, ''));
+  });
   const hasQuestion = currentSteps.some(({ pinned }) => pinned.some((tool) =>
     tool.status !== 'error' && parseStructuredQuestionTool(tool) &&
     (tool.status === 'running' || tool.name === 'request_user_input_async' || isQuestionAnsweredByPrompt(tool.name))
@@ -1580,7 +1591,7 @@ export function CleanReaderView({
                       return <ToolCallPill key={tool.id} tool={tool} />;
                     }
                     const isCodexQuestion = tool.name === 'request_user_input_async';
-                    if (!isCodexQuestion && msgIdx > lastPrompt && interactivePanel?.isInteractive) return null;
+                    if (msgIdx > lastPrompt && interactivePanel?.isInteractive && tool !== pickerQuestion) return null;
                     // A saved copy may be out of date: it never answers anything.
                     const canControlRunningAskUser = Boolean(
                       questionData.kind === 'ask_user' && msgIdx > lastPrompt &&
@@ -1657,7 +1668,7 @@ export function CleanReaderView({
             )}
 
             {/* Live /command output & interactive TUI menu card (e.g. /model, /status, /help) */}
-            {interactivePanel && (
+            {interactivePanel && !pickerQuestion && (
               <InteractiveCommandCard
                 panel={interactivePanel}
                 onSendKeys={onSendKeys}
@@ -1683,11 +1694,6 @@ export function CleanReaderView({
                   <p key={idx} className="break-words font-mono text-xs text-body">{line}</p>
                 ))}
               </div>
-            )}
-            {queued && (
-              <p role="status" className="text-sm text-muted">
-                Message queued. Codex will read it after the current tool finishes.
-              </p>
             )}
             {!queued && !interactivePanel && !hasQuestion && isWorking && !hasRunningSteps && (
               <div role="status" className="flex items-center gap-2 text-sm text-muted">

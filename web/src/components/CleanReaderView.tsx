@@ -1346,7 +1346,8 @@ export function CleanReaderView({
     }
     return changes;
   }, [chat?.messages, desktopControls]);
-  const isWorking = pane.agent_status === 'working';
+  const isWorking = pane.agent_status === 'working' ||
+    (!chatIsCached && pane.agent_status === 'idle' && chat?.turn?.state === 'running');
   const isBlocked = pane.agent_status === 'blocked';
   const liveTerminalErrors = useMemo(
     () => (isAiAgent ? extractLiveTerminalErrors(clean) : []),
@@ -1641,6 +1642,11 @@ export function CleanReaderView({
 
             <div className="h-4 shrink-0" />
           </div>
+        ) : !chat && effectiveBrand === 'codex' && !interactivePanel &&
+          /^\s*(?:Working\s*\(|.*Pursuing goal\s*\()/im.test(clean) ? (
+          <p role="status" className="px-4 pt-[calc(var(--safe-top-effective,0px)+3.5rem)] text-sm text-muted">
+            Codex is working. Open Terminal to follow along while chat history is unavailable.
+          </p>
         ) : hideStartupOutput || (!blocks.length && !detectedImages.length && !interactivePanel) ? null : (
           /* Clean Mobile Transcript Fallback (Shell / Copilot / Fresh Pane) */
           <div

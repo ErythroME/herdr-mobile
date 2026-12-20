@@ -49,6 +49,7 @@ import {
   attachCodexGoals,
   isCodexSessionPickerScreen,
   isCodexSideScreen,
+  focusedCodexText,
   readCodexSideChat,
   isFreshCodexScreen,
   isFreshOpenCodeScreen,
@@ -832,6 +833,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
   ): Promise<ChatTranscript | null> {
     if (!pane) return null;
     if (machine.isLocal) {
+      if (visibleText && codexPaneAgentName(pane)) visibleText = focusedCodexText(visibleText);
       const opts: TranscriptReaderOptions = {
         ...transcriptReaderOptions,
         ...(visibleText !== undefined ? { visibleText } : {}),
@@ -1354,7 +1356,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
       // strictly from the in-memory viewport and NEVER synthetically scrolls the
       // user's live PC alternate-screen pane up and down. Full Claude/Codex chat
       // history is read directly from JSONL transcripts via readTranscriptForMachine.
-      const [ansi, clean] = await Promise.all([
+      const [ansi, viewport] = await Promise.all([
         client.readPane(state.paneId, {
           source: 'visible',
           format: 'ansi',
@@ -1366,6 +1368,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           strip_ansi: true,
         }),
       ]);
+      const clean = pane && codexPaneAgentName(pane) ? focusedCodexText(viewport) : viewport;
       // A leader menu covers the active tab. Do not paint a different chat mid-switch.
       if (pendingCodexActions.has(panePollerKey(state.machineId, state.paneId)) && /ctrl\+x\s*·/i.test(clean)) return;
       const chat = await readTranscriptForMachine(machine, pane, clean);

@@ -2580,7 +2580,21 @@ async function runSuite6(browser) {
       assert.equal(await main.locator('.md-content ol li').count(), 2);
       assert.doesNotMatch(await main.innerText(), /Inherited text|Side conversation boundary|hello codex/);
       // Returning keeps the side conversation; closing it is an explicit, separate action.
-      const parent = codexVisible + '\n› Ask Codex to do anything\n  ctrl+/ for side';
+      // The same side tab is visible in both layouts. Only composer focus changes.
+      const parent = [
+        '› hello codex        │ Notes ×        +  ›',
+        'Working (10m 42s)    │› Side question',
+        '› Ask Codex to do anything │›',
+        '  · Main [default]   │  · Notes',
+        '  ctrl+/ for side    │',
+      ].join('\n');
+      const splitSide = [
+        '› hello codex        │ Notes ×        +  ›',
+        'Working (10m 42s)    │› Side question',
+        '›                    │› Ask a follow-up question',
+        '  · Main title       │  · Notes · Agent',
+        '                     │  ← for agents',
+      ].join('\n');
       const sideKeys = [];
       client.sendKeys = async (id, keys) => {
         await originalKeys(id, keys);
@@ -2589,7 +2603,7 @@ async function runSuite6(browser) {
         if (key === 'Ctrl+x') {
           setScreen(client.paneContent[id].clean.includes('Ask a follow-up')
             ? 'ctrl+x · Sidebar\n c Main composer' : 'ctrl+x · Conversation\n s Sidebar content');
-        } else if (key === 's') setScreen(side);
+        } else if (key === 's') setScreen(splitSide);
         else if (key === 'c') setScreen(parent);
         else if (key === 'w') setScreen(codexVisible + '\n› Ask Codex to do anything');
       };

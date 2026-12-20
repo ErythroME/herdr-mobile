@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { focusedCodexText } from './transcript-reader.js';
 import type { IHerdrClient } from './types.js';
 
 const openHint = /shift\s*\+\s*(?:←|left)\s+to answer/i;
@@ -36,7 +37,7 @@ function selection(screen: string, title: string, labels: string[]): number | nu
 export async function answerCodexQuestion(
   client: Pick<IHerdrClient, 'readPane' | 'sendKeys'>, paneId: string, title: string, labels: string[], index: number,
 ): Promise<boolean> {
-  const read = () => client.readPane(paneId, { source: 'visible', format: 'text', strip_ansi: true });
+  const read = () => client.readPane(paneId, { source: 'visible', format: 'text', strip_ansi: true }).then(focusedCodexText);
   const waitFor = async (matches: (screen: string) => boolean) => {
     for (let i = 0; i < 16; i++) {
       await delay(75);

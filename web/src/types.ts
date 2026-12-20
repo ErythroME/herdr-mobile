@@ -218,6 +218,7 @@ export interface ChatSettings {
 }
 
 export interface ChatTranscript {
+  turn?: { id: string; state: 'running' | 'complete' | 'aborted'; goal: boolean };
   sideChat?: boolean;
   source: string;
   sessionId: string;

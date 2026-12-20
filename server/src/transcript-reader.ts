@@ -5971,8 +5971,27 @@ async function loadNodeSqlite(): Promise<NodeSqliteModule | null> {
   return cachedSqliteModule;
 }
 
+// The side tab stays visible on wide terminals even when the main composer has
+// focus. Only the focused column carries the active input hint and keyboard footer.
+export function focusedCodexText(screen: string): string {
+  const lines = screen.split('\n');
+  if (!lines.slice(0, 2).some(line => /│.*×\s+\+\s*›?\s*$/.test(line))) return screen;
+  const left: string[] = [];
+  const right: string[] = [];
+  for (const line of lines) {
+    const divider = line.indexOf('│');
+    if (divider < 0) continue;
+    left.push(line.slice(0, divider).trimEnd());
+    right.push(line.slice(divider + 1).trimEnd());
+  }
+  const footer = left.slice(-8).join('\n');
+  const mainFocused = /ctrl\s*\+\s*\/\s+for side\b|·\s*Main(?:\s*\[default\])?\s*$|^\s*›\s+Ask Codex to do anything\s*$|← for agents/im.test(footer);
+  return (mainFocused ? left : right).join('\n');
+}
+
 // Codex keeps reporting the parent ID to Herdr when a side tab is in front.
 export function isCodexSideScreen(screen: string): boolean {
+  screen = focusedCodexText(screen);
   return /^\s*›\s+Ask a follow-up question\s*$/im.test(screen) ||
     /^[^\n]*×\s+\+\s*›?\s*$/m.test(screen.split('\n', 2).join('\n'));
 }
@@ -5981,7 +6000,8 @@ export async function readCodexSideChat(parentId: string, pane: HerdrPane, opts:
   const file = path.join(path.dirname(codexSessionsDirOf(opts)), 'state_5.sqlite');
   const sqlite = await loadNodeSqlite();
   if (!sqlite || !await fileExists(file)) return null;
-  const screen = opts.visibleText ?? '';
+  const screen = focusedCodexText(opts.visibleText ?? '');
+  const footer = screen.split('\n').slice(-6).map(line => line.trim()).join(' ').replace(/\s+/g, ' ');
   const title = asString(pane.terminal_title_stripped).split(' | ')[0].trim();
   const db = new sqlite.DatabaseSync(file, { readOnly: true });
   const matches: string[] = [];
@@ -5994,7 +6014,7 @@ export async function readCodexSideChat(parentId: string, pane: HerdrPane, opts:
       if (!thread || !asString(thread.id)) continue;
       const name = nonEmptyString(thread.name);
       const prompt = nonEmptyString(thread.title);
-      if ((name && (title === name || screen.includes(' · ' + name + ' · '))) ||
+      if ((name && (title === name || footer.includes(' · ' + name + ' · '))) ||
           (prompt && screen.split('\n').some(line => line.trim() === '› ' + prompt))) {
         matches.push(asString(thread.id));
       }

@@ -11,6 +11,7 @@ import { discoverMachineAgents, isSafeAgentKind } from './agent-catalog.js';
 import { ArchiveManager } from './archive-manager.js';
 import { agentNotice, type NoticeState } from './agent-notice.js';
 import { createUsageReader } from './copilot-usage.js';
+import { switchCodexChat } from './codex-side.js';
 import { answerCodexQuestion } from './codex-question.js';
 import { AuthManager } from './auth.js';
 import { discoverAgentCommands } from './command-catalog.js';
@@ -743,7 +744,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     return state;
   }
 
-  const pendingAnswers = new Set<string>();
+  const pendingCodexActions = new Set<string>();
 
   function touchPaneActivity(machineId: string, paneId: string, ts = Date.now()): void {
     if (!paneId || !(ts > 0 && Number.isFinite(ts))) return;
@@ -1365,6 +1366,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           strip_ansi: true,
         }),
       ]);
+      // A leader menu covers the active tab. Do not paint a different chat mid-switch.
+      if (pendingCodexActions.has(panePollerKey(state.machineId, state.paneId)) && /ctrl\+x\s*·/i.test(clean)) return;
       const chat = await readTranscriptForMachine(machine, pane, clean);
 
       if (state.disposed) return;
@@ -2947,6 +2950,38 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           return;
         }
 
+        if (method === 'POST' && action === 'side-chat') {
+          const body = await readJsonBody(req);
+          const { target, sessionId } = body;
+          if ((target !== 'main' && target !== 'side' && target !== 'close') ||
+              typeof sessionId !== 'string' || !sessionId) {
+            sendJson(res, 400, { error: 'Invalid side chat action' });
+            return;
+          }
+          const { machine, client } = await resolveMachineClient(extractRequestedMachineId(url, body));
+          const key = panePollerKey(machine.id, paneId);
+          if (!machine.isLocal || pendingCodexActions.has(key)) {
+            sendJson(res, 409, { error: 'Cannot switch chats right now' });
+            return;
+          }
+          pendingCodexActions.add(key);
+          try {
+            const pane = (await client.getSnapshot()).panes.find(p => (p.pane_id ?? p.id) === paneId);
+            const screen = await client.readPane(paneId, { source: 'visible', format: 'text', strip_ansi: true });
+            const chat = pane && codexPaneAgentName(pane) ? await readTranscriptForMachine(machine, pane, screen) : null;
+            if (chat?.sessionId !== sessionId || Boolean(chat.sideChat) !== (target !== 'side') ||
+                !await switchCodexChat(client, paneId, target, screen)) {
+              sendJson(res, 409, { error: 'Could not confirm the switch in Codex' });
+              return;
+            }
+            sendJson(res, 200, { ok: true });
+          } finally {
+            pendingCodexActions.delete(key);
+            nudgePanePoller(machine.id, paneId);
+          }
+          return;
+        }
+
         if (method === 'POST' && action === 'answer') {
           const body = await readJsonBody(req);
           const { title, labels, index } = body;
@@ -2957,12 +2992,12 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
             return;
           }
           const { machine, client } = await resolveMachineClient(extractRequestedMachineId(url, body));
-          const key = JSON.stringify([machine.id, paneId]);
-          if (pendingAnswers.has(key)) {
+          const key = panePollerKey(machine.id, paneId);
+          if (pendingCodexActions.has(key)) {
             sendJson(res, 409, { error: 'Another answer is pending' });
             return;
           }
-          pendingAnswers.add(key);
+          pendingCodexActions.add(key);
           try {
             if (!await answerCodexQuestion(client, paneId, title, labels, index)) {
               sendJson(res, 409, { error: 'Could not confirm the selection in Codex' });
@@ -2972,7 +3007,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
             nudgePanePoller(machine.id, paneId);
             sendJson(res, 200, { ok: true });
           } finally {
-            pendingAnswers.delete(key);
+            pendingCodexActions.delete(key);
           }
           return;
         }

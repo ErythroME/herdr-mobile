@@ -90,8 +90,10 @@ const EMPTY_DRAFT: Draft = {
 };
 
 /** Raw TUI drafts use `paneId === null` (one per machine). */
-function draftKeyOf(machine: string, paneId: string | null, terminalId?: string | null): string {
-  return JSON.stringify([machine, paneId, paneId === null ? null : (terminalId ?? null)]);
+function draftKeyOf(machine: string, paneId: string | null, terminalId?: string | null, sideId?: string): string {
+  const scope = [machine, paneId, paneId === null ? null : (terminalId ?? null)];
+  if (paneId && sideId) scope.push(sideId);
+  return JSON.stringify(scope);
 }
 
 const DRAFT_PREFIX = 'herdr-draft-v1:';
@@ -271,7 +273,8 @@ export const MobileComposer = forwardRef<MobileComposerHandle, MobileComposerPro
     }, [drafts]);
     const machine = machineId ?? 'local';
     const paneId = viewMode === 'tui' ? null : (pane?.pane_id ?? null);
-    const draftKey = draftKeyOf(machine, paneId, pane?.terminal_id);
+    const sideId = props.liveChat?.sideChat ? props.liveChat.sessionId : undefined;
+    const draftKey = draftKeyOf(machine, paneId, pane?.terminal_id, sideId);
 
     // An empty snapshot may be transient, so only prune against a non-empty one.
     useEffect(() => {
@@ -280,8 +283,8 @@ export const MobileComposer = forwardRef<MobileComposerHandle, MobileComposerPro
       setDrafts((prev) => {
         let next: Map<string, Draft> | null = null;
         for (const key of prev.keys()) {
-          const [m, id] = JSON.parse(key) as [string, string | null];
-          if (m === machine && id !== null && !live.has(key)) {
+          const [m, id, terminal] = JSON.parse(key);
+          if (m === machine && id !== null && !live.has(draftKeyOf(m, id, terminal))) {
             next ??= new Map(prev);
             next.delete(key);
           }

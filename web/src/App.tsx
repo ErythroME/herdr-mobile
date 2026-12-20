@@ -17,6 +17,7 @@ import {
   Sparkles,
   Terminal,
   Trash2,
+  X,
 } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api';
 import type {
@@ -1176,8 +1177,25 @@ export function App() {
     setViewMode('clean');
     setMobileScreen('list');
   };
+  const [switchingChat, setSwitchingChat] = useState(false);
+  const localCodex = viewMode === 'clean' && activeMachineId === 'local' && activeChat?.source === 'codex';
+  const inSideChat = localCodex && activeChat.sideChat;
+  const canResumeSide = localCodex && !inSideChat && /ctrl\s*\+\s*\/\s+for side\b/i.test(activeCleanText);
+  const switchChat = async (target: 'main' | 'side' | 'close') => {
+    if (!activePane || !activeChat || switchingChat) return;
+    setSwitchingChat(true);
+    try {
+      await api.switchCodexChat(activePane.pane_id, activeChat.sessionId, target);
+      refreshSnapshot();
+    } catch {
+      showToast('Could not confirm the switch. Check Terminal.');
+    } finally {
+      setSwitchingChat(false);
+    }
+  };
+  const backFromChat = inSideChat ? () => void switchChat('main') : backToSessions;
   const sessionSwipe = useSwipeBack(
-    viewMode === 'tui' && activePane ? () => setViewMode('clean') : backToSessions
+    viewMode === 'tui' && activePane ? () => setViewMode('clean') : backFromChat
   );
 
   if (!healthChecked) {
@@ -1271,9 +1289,10 @@ export function App() {
             <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
-                onClick={backToSessions}
-                hidden={desktopControls}
-                aria-label="Back to sessions"
+                onClick={backFromChat}
+                hidden={desktopControls && !inSideChat}
+                disabled={switchingChat}
+                aria-label={inSideChat ? 'Back to main chat' : 'Back to sessions'}
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-body transition-colors hover:bg-zinc-100 active:scale-95"
               >
                 <ChevronLeft className="h-5 w-5" />
@@ -1301,11 +1320,19 @@ export function App() {
                     />
                   )}
                   <h2 className="truncate text-[14.5px] font-semibold tracking-tight text-ink">
-                    {viewMode === 'clean' && activeChat?.sideChat && (
-                      <span className="mr-2 font-medium text-accent">Side chat</span>
-                    )}
-                    {showSessionDetails ? activeTitle : tuiMode === 'shell' ? 'Shell' : 'Herdr TUI'}
+                    {inSideChat ? 'Side chat' : showSessionDetails ? activeTitle : tuiMode === 'shell' ? 'Shell' : 'Herdr TUI'}
                   </h2>
+                  {inSideChat && (
+                    <button
+                      type="button"
+                      aria-label="Close side chat"
+                      disabled={switchingChat}
+                      onClick={() => void switchChat('close')}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted active:bg-subtle"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
                   {activeMachineId !== 'local' && (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-sky-800">
                       <Server className="h-2.5 w-2.5 shrink-0" />
@@ -1324,6 +1351,16 @@ export function App() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
+              {canResumeSide && (
+                <button
+                  type="button"
+                  disabled={switchingChat}
+                  onClick={() => void switchChat('side')}
+                  className="h-11 px-1 text-sm font-medium text-accent active:bg-subtle"
+                >
+                  Side chat
+                </button>
+              )}
               {!desktopControls && tuiPaneId ? (
                 <button
                   type="button"

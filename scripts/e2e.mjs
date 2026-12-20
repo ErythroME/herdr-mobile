@@ -2579,8 +2579,36 @@ async function runSuite6(browser) {
       assert.equal(await main.getByTestId('structured-question-card').count(), 0);
       assert.equal(await main.locator('.md-content ol li').count(), 2);
       assert.doesNotMatch(await main.innerText(), /Inherited text|Side conversation boundary|hello codex/);
-      setScreen(codexVisible);
+      // Returning keeps the side conversation; closing it is an explicit, separate action.
+      const parent = codexVisible + '\n› Ask Codex to do anything\n  ctrl+/ for side';
+      const sideKeys = [];
+      client.sendKeys = async (id, keys) => {
+        await originalKeys(id, keys);
+        const key = keys[0];
+        sideKeys.push(key);
+        if (key === 'Ctrl+x') {
+          setScreen(client.paneContent[id].clean.includes('Ask a follow-up')
+            ? 'ctrl+x · Sidebar\n c Main composer' : 'ctrl+x · Conversation\n s Sidebar content');
+        } else if (key === 's') setScreen(side);
+        else if (key === 'c') setScreen(parent);
+        else if (key === 'w') setScreen(codexVisible + '\n› Ask Codex to do anything');
+      };
+      await commandInput.fill('side draft');
+      await main.getByRole('button', { name: 'Back to main chat' }).click();
       await codexReply.waitFor({ timeout: 5000 });
+      assert.equal(await commandInput.inputValue(), '');
+      await commandInput.fill('parent draft');
+      await main.getByRole('button', { name: 'Side chat', exact: true }).click();
+      await main.getByText('Side response', { exact: true }).waitFor({ timeout: 5000 });
+      assert.equal(await commandInput.inputValue(), 'side draft');
+      await main.getByRole('button', { name: 'Close side chat' }).click();
+      await codexReply.waitFor({ timeout: 5000 });
+      assert.equal(await commandInput.inputValue(), 'parent draft');
+      assert.equal(await main.getByRole('button', { name: 'Side chat', exact: true }).count(), 0);
+      assert.deepEqual(sideKeys, ['Ctrl+x', 'c', 'Ctrl+x', 's', 'Ctrl+x', 'w']);
+      client.sendKeys = originalKeys;
+      setScreen(codexVisible);
+      await commandInput.fill('');
     }
     await commandInput.fill('/go');
     await commands.getByText('/goal', { exact: true }).waitFor();

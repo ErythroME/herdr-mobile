@@ -111,6 +111,11 @@ export const api = {
         body: JSON.stringify({ text, useAgentPrompt, expectedAgent, sideChatId, ...(onlyWhenReady ? { onlyWhenReady: true } : {}) }),
       }
     ),
+  switchCodexChat: (paneId: string, sessionId: string, target: 'main' | 'side' | 'close') =>
+    request<{ ok: boolean }>('/api/pane/' + encodeURIComponent(paneId) + '/side-chat?machine=local', {
+      method: 'POST',
+      body: JSON.stringify({ sessionId, target }),
+    }),
   answerCodexQuestion: (paneId: string, machine: string, title: string, labels: string[], index: number) =>
     request<{ ok: boolean }>(withMachine(`/api/pane/${encodeURIComponent(paneId)}/answer`, machine), {
       method: 'POST',

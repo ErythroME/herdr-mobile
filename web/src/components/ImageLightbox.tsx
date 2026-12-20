@@ -1,3 +1,4 @@
+import { useSwipeBack } from '../hooks/useSwipeBack';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
@@ -73,6 +74,7 @@ export function ImageLightbox({
     }
   }, [activeImage]);
 
+  const swipe = useSwipeBack(onClose);
   if (!isOpen || !activeImage || activeIndex === null) {
     return null;
   }
@@ -81,6 +83,7 @@ export function ImageLightbox({
 
   return (
     <div
+      {...swipe}
       role="dialog"
       aria-modal="true"
       aria-label={activeImage.name}

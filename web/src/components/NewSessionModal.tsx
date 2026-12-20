@@ -1,3 +1,4 @@
+import { useSwipeBack } from '../hooks/useSwipeBack';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -266,6 +267,7 @@ export function NewSessionModal({
     return list;
   }, [folders, activePane?.cwd]);
 
+  const swipe = useSwipeBack(submitting ? undefined : onClose);
   if (!open) return null;
 
   const targetWorkspace = workspaces.find((ws) => ws.workspace_id === workspaceId);
@@ -345,6 +347,7 @@ export function NewSessionModal({
 
   return (
     <div
+      {...swipe}
       role="dialog"
       aria-modal="true"
       aria-label="New session"

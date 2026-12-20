@@ -1,3 +1,4 @@
+import { useSwipeBack } from '../hooks/useSwipeBack';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -65,6 +66,7 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const swipe = useSwipeBack(onClose);
   if (!open) return null;
 
   const masterDisabled =
@@ -100,6 +102,7 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
 
   return (
     <div
+      {...swipe}
       role="dialog"
       aria-modal="true"
       aria-label="Notifications"

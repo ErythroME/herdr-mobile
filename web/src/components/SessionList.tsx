@@ -1,3 +1,4 @@
+import { useSwipeBack } from '../hooks/useSwipeBack';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -576,6 +577,8 @@ export function SessionList({
   const showFlatWorkspacePill =
     selectedWorkspaceId === 'all' && !showGroupHeaders && workspaces.length > 1;
   const isSearchActive = searchOpen || query.length > 0;
+  const searchSwipe = useSwipeBack(isSearchActive && !usageOpen && !actionPane ? handleToggleSearch : undefined);
+  const usageSwipe = useSwipeBack(() => setUsageOpen(false));
 
   const showAgentMarks = useMemo(() => {
     if (desktopControls || filteredPanes.length < 2) return false;
@@ -776,7 +779,7 @@ export function SessionList({
   };
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-canvas text-ink">
+    <div {...searchSwipe} className="relative flex h-full w-full flex-col overflow-hidden bg-canvas text-ink">
       {/* Unified Edge-to-Edge Scroll Container so cards glide smoothly under the frosted iOS header */}
       <div className="flex-1 overflow-x-hidden overflow-y-auto">
         {/* Compact Native iOS-style Frosted Sticky Header */}
@@ -1503,6 +1506,7 @@ export function SessionList({
 
       {usageOpen && !isRemoteMachine && (
         <dialog
+          {...usageSwipe}
           ref={el => { if (el && !el.open) el.showModal(); }}
           aria-label="Copilot usage"
           onClose={() => setUsageOpen(false)}

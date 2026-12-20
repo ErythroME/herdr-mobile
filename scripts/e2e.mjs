@@ -3227,6 +3227,16 @@ async function runSuite9(browser) {
 
     // Simulate an edge-to-edge viewport, including a subsequent rotation.
     const cdp = await pwaCtx.context.newCDPSession(pwaPage);
+    const swipe = async (x, y, dx, dy = 0) => {
+      const touch = (type, step) => cdp.send('Input.dispatchTouchEvent', {
+        type, touchPoints: step === null ? [] : [{ x: x + dx * step, y: y + dy * step }],
+      });
+      await touch('touchStart', 0);
+      await touch('touchMove', 0.3);
+      await touch('touchMove', 1);
+      await touch('touchEnd', null);
+      await pwaPage.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    };
     const setInset = async (top) => {
       await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top } });
       await waitFor(async () => (await paddingTop(homeHeader)) === top + 'px', {
@@ -3250,7 +3260,19 @@ async function runSuite9(browser) {
     assert.ok(await pwaPage.getByRole('button', { name: 'Back to sessions' }).isVisible());
     await pwaPage.setViewportSize(MOBILE_VIEWPORT);
 
-    await pwaPage.getByRole('button', { name: 'Back to sessions' }).click();
+    await swipe(280, 360, -30);
+    await swipe(280, 360, -90, -180);
+    assert.ok(await pwaPage.locator('main').isVisible(), 'short and vertical gestures stay in chat');
+    await pwaPage.locator('main textarea').fill('unsent draft');
+    const inputBox = await pwaPage.locator('main textarea').boundingBox();
+    await swipe(inputBox.x + inputBox.width - 10, inputBox.y + 12, -140);
+    assert.ok(await pwaPage.locator('main').isVisible(), 'editing a draft must not navigate back');
+    await swipe(280, 360, -180);
+    await homeHeader.waitFor({ state: 'visible', timeout: 3000 });
+    await pwaPage.getByRole('button', { name: 'Search sessions' }).tap();
+    await pwaPage.getByRole('searchbox').waitFor();
+    await swipe(20, 300, 145);
+    await pwaPage.getByRole('searchbox').waitFor({ state: 'hidden', timeout: 3000 });
     const brand = await pwaPage.getByRole('button', { name: 'Herdr · Copilot usage' }).boundingBox();
     assert.ok(brand);
     await cdp.send('Input.dispatchTouchEvent', {
@@ -3263,8 +3285,8 @@ async function runSuite9(browser) {
     assert.equal(await usage.evaluate(el => getComputedStyle(el).borderWidth), '0px');
     assert.equal(await usage.evaluate(el => getComputedStyle(el).outlineWidth), '0px');
     assert.equal(await usage.getByRole('button').count(), 0);
-    await pwaPage.touchscreen.tap(12, 100);
-    await usage.waitFor({ state: 'hidden' });
+    await swipe(290, 420, -170);
+    await usage.waitFor({ state: 'hidden', timeout: 3000 });
     // Keep the finger down as the sheet opens, as on iOS.
     const title = pwaPage.locator('aside h3').first();
     const bounds = await title.boundingBox();
@@ -3284,7 +3306,8 @@ async function runSuite9(browser) {
     assert.equal(await rename.evaluate(el => getComputedStyle(el).userSelect), 'text');
     await rename.press('Escape');
     assert.equal(await sheet.getByRole('button', { name: 'Open terminal' }).count(), 0);
-    await sheet.getByRole('button', { name: 'Close actions' }).click();
+    await swipe(20, 300, 170);
+    await sheet.waitFor({ state: 'hidden', timeout: 3000 });
     await title.tap();
     await pwaPage.setViewportSize({ width: 320, height: 568 });
     const openTerminal = pwaPage.locator('main header').getByRole('button', { name: 'Open terminal' });
@@ -3302,6 +3325,20 @@ async function runSuite9(browser) {
     assert.equal(termHeader.position, 'relative', `Expected Term header position: relative, got ${termHeader.position}`);
     assert.equal(termHeader.paddingTop, '47px');
 
+    await pwaPage.locator('main .xterm').waitFor({ state: 'visible', timeout: 5000 });
+    await swipe(20, 210, 154);
+    await openTerminal.waitFor({ timeout: 3000 });
+    assert.equal(await pwaPage.locator('main textarea').inputValue(), 'unsent draft');
+    await swipe(20, 210, 154);
+    await homeHeader.waitFor({ state: 'visible', timeout: 3000 });
+    for (const name of ['Notifications', 'New Session']) {
+      await homeHeader.getByRole('button', { name, exact: true }).tap();
+      const modal = pwaPage.getByRole('dialog');
+      await modal.waitFor({ timeout: 3000 });
+      await swipe(260, 80, -150);
+      await modal.waitFor({ state: 'hidden', timeout: 3000 });
+      assert.ok(await homeHeader.isVisible());
+    }
     await assertNoHorizontalOverflow(pwaPage, 320);
     pwaCtx.assertNoErrors();
 

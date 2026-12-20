@@ -1,3 +1,4 @@
+import { useSwipeBack } from '../hooks/useSwipeBack';
 import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Code2, Loader2, Maximize2, Network, X } from 'lucide-react';
@@ -105,8 +106,10 @@ function MermaidFullScreen({ svg, onClose }: { svg: string; onClose: () => void 
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const swipe = useSwipeBack(onClose);
   return createPortal(
     <div
+      {...swipe}
       role="dialog"
       aria-modal="true"
       aria-label="Diagram"

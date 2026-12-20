@@ -1,3 +1,4 @@
+import { useSwipeBack } from '../hooks/useSwipeBack';
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -91,6 +92,16 @@ export function SessionActionSheet({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, renaming, busyAction, onClose]);
 
+  const swipe = useSwipeBack(busyAction ? undefined : () => {
+    if (renaming) {
+      setRenaming(false);
+      setError(null);
+    } else if (confirmingClose) {
+      setConfirmingClose(false);
+    } else {
+      onClose();
+    }
+  });
   if (!open || !pane) return null;
 
   const display = getPaneDisplayInfo(pane, tab);
@@ -177,6 +188,7 @@ export function SessionActionSheet({
 
   return (
     <div
+      {...swipe}
       role="dialog"
       aria-modal="true"
       aria-label="Session actions"

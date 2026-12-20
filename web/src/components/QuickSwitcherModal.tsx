@@ -1,3 +1,4 @@
+import { useSwipeBack } from '../hooks/useSwipeBack';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Search, X } from 'lucide-react';
@@ -81,6 +82,7 @@ export function QuickSwitcherModal({
     activeOptionRef.current.scrollIntoView({ block: 'nearest' });
   }, [open, activeIndex, items]);
 
+  const swipe = useSwipeBack(onClose);
   if (!open) return null;
 
   const selectAt = (idx: number) => {
@@ -126,6 +128,7 @@ export function QuickSwitcherModal({
 
   return (
     <div
+      {...swipe}
       className="modal-viewport z-50 flex items-start justify-center bg-ink/25 px-3 pt-[6vh] pb-3 backdrop-blur-sm sm:px-4 sm:pt-[12vh] sm:pb-6"
       onClick={onClose}
     >

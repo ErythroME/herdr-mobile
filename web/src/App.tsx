@@ -28,6 +28,7 @@ import type {
   TunnelStatus,
   ViewMode,
 } from './types';
+import { useSwipeBack } from './hooks/useSwipeBack';
 import { useDesktopControls } from './hooks/useDesktopControls';
 import { useHerdrSocket } from './hooks/useHerdrSocket';
 import { useDetectedImages } from './hooks/useDetectedImages';
@@ -1167,6 +1168,14 @@ export function App() {
     composerRef.current?.focusInput();
   }, []);
 
+  const backToSessions = () => {
+    setViewMode('clean');
+    setMobileScreen('list');
+  };
+  const sessionSwipe = useSwipeBack(
+    viewMode === 'tui' && activePane ? () => setViewMode('clean') : backToSessions
+  );
+
   if (!healthChecked) {
     return (
       <div className="app-shell flex items-center justify-center bg-canvas">
@@ -1240,6 +1249,7 @@ export function App() {
 
       {/* Main Session Workspace */}
       <main
+        {...sessionSwipe}
         className={`${
           desktopControls || mobileScreen === 'session' ? 'flex' : 'hidden'
         } relative min-w-0 flex-1 flex-col overflow-hidden bg-canvas`}
@@ -1257,10 +1267,7 @@ export function App() {
             <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setViewMode('clean');
-                  setMobileScreen('list');
-                }}
+                onClick={backToSessions}
                 hidden={desktopControls}
                 aria-label="Back to sessions"
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-body transition-colors hover:bg-zinc-100 active:scale-95"

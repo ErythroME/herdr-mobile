@@ -147,6 +147,12 @@ export const api = {
         machine
       )
     ),
+  readReport: (
+    { paneId, sessionId, messageId, href }: { paneId: string; sessionId: string; messageId: string; href: string },
+    signal: AbortSignal,
+  ) => request<{ markdown: string }>('/api/pane/' + encodeURIComponent(paneId) + '/report', {
+    method: 'POST', body: JSON.stringify({ sessionId, messageId, href }), signal,
+  }),
   getPaneMessages: (paneId: string, machine?: string, init?: RequestInit) =>
     request<{ chat: ChatTranscript | null }>(
       withMachine(`/api/pane/${encodeURIComponent(paneId)}/messages`, machine),

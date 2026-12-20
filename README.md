@@ -25,6 +25,7 @@ Each person runs a separate bridge. Share this repository, not your tunnel: the 
 
 - A light, single-column phone layout with a compact agent list. Idle sessions remain visible; shells left behind after an agent exits do not. Title colors reflect status and recency.
 - Tap a session to chat. Tool steps collapse while running. Copy a single answer as Markdown. In a local session, tap **Terminal** in the header to control that pane. Tap **Chat** to return.
+- On a phone, tap a local Codex long-answer reader link to open its Markdown in the app. Swipe back to return. The reader must still be running on the host. Other localhost websites are not forwarded.
 - Drafts and uploaded attachment references persist in browser storage. The composer waits for the bridge to confirm delivery. If the active session disappears, the phone returns to the list.
 - New sessions default to Codex CLI. No permission override is included in the release. Expand **More options** to edit CLI arguments for a launch.
 - Desktop retains its sidebar, workspace filters, terminal view and tunnel controls.

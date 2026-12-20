@@ -31,6 +31,7 @@ import {
   type ActiveSlashCommand,
 } from './InteractiveCommandPanel';
 import { useDesktopControls } from '../hooks/useDesktopControls';
+import { ReportReader, type ReportLink } from './ReportReader';
 import { MarkdownContent } from './MarkdownContent';
 
 export type { ActiveSlashCommand };
@@ -56,6 +57,7 @@ interface CleanReaderViewProps {
   onReadPaneText?: () => Promise<string | null>;
   /** `chat` is a saved copy from an earlier visit, shown until the live transcript arrives. */
   chatIsCached?: boolean;
+  localMachine: boolean;
   queued: boolean;
 }
 
@@ -1109,9 +1111,21 @@ export function CleanReaderView({
   onCopyResponse,
   onReadPaneText,
   chatIsCached = false,
+  localMachine,
   queued,
 }: CleanReaderViewProps) {
   const desktopControls = useDesktopControls();
+  const [report, setReport] = useState<ReportLink | null>(null);
+  const openReport = (event: React.MouseEvent, message: ChatMessage) => {
+    if (desktopControls || !localMachine || chat?.source !== 'codex') return;
+    const anchor = event.target instanceof Element ? event.target.closest('a') : null;
+    if (!anchor || !/^http:\/\/127\.0\.0\.1:\d{4,5}\/[A-Za-z0-9_-]{32}\/#[1-9]\d{0,7}$/.test(anchor.href)) return;
+    event.preventDefault();
+    setReport({
+      paneId: pane.pane_id, sessionId: chat.sessionId, messageId: message.id,
+      href: anchor.href, title: anchor.textContent?.trim() === anchor.href ? 'Report' : anchor.textContent?.trim() || 'Report',
+    });
+  };
   const renderResponse = (text: string) => (
     <>
       <MarkdownContent content={text} className="text-[1em]" />
@@ -1469,6 +1483,9 @@ export function CleanReaderView({
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-canvas">
+      {report && report.sessionId === chat?.sessionId && (
+        <ReportReader link={report} onClose={() => setReport(null)} />
+      )}
       {/* A saved copy is on screen until the live transcript arrives */}
       {chatIsCached && hasChat && (
         <div className="pointer-events-none absolute top-[calc(var(--safe-top-effective,0px)+3.35rem)] left-1/2 z-20 -translate-x-1/2 sm:top-[3.6rem]">
@@ -1592,7 +1609,7 @@ export function CleanReaderView({
                     (msg.isError ? (
                       <ErrorAlertCard text={msg.text} model={msg.model} />
                     ) : (
-                      <div style={{ fontSize: `${readerFontPx}px` }}>
+                      <div onClick={event => openReport(event, msg)} style={{ fontSize: `${readerFontPx}px` }}>
                         {renderResponse(msg.text)}
                       </div>
                     ))}

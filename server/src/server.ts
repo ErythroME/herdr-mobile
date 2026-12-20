@@ -10,6 +10,7 @@ import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { discoverMachineAgents, isSafeAgentKind } from './agent-catalog.js';
 import { ArchiveManager } from './archive-manager.js';
 import { agentNotice, type NoticeState } from './agent-notice.js';
+import { readLocalReport } from './local-report.js';
 import { createUsageReader } from './copilot-usage.js';
 import { switchCodexChat } from './codex-side.js';
 import { answerCodexQuestion } from './codex-question.js';
@@ -2865,7 +2866,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
         const paneId = decodeURIComponent(paneMatch[1]);
         const action = paneMatch[2];
 
-        if (method === 'GET' && action === 'messages') {
+        const report = method === 'POST' && action === 'report';
+        if ((method === 'GET' && action === 'messages') || report) {
           const { machine, client } = await resolveMachineClient(extractRequestedMachineId(url));
           let pane = findPaneInSnapshot(machine.id, paneId);
           if (!pane) {
@@ -2889,7 +2891,14 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
             }
           }
           const chat = await readTranscriptForMachine(machine, pane, visibleText);
-          sendJson(res, 200, { chat });
+          if (report) {
+            const body = await readJsonBody(req, 4096);
+            const markdown = machine.isLocal ? await readLocalReport(chat, body) : null;
+            if (!markdown) sendJson(res, 404, { error: 'Report unavailable' });
+            else sendJson(res, 200, { markdown });
+          } else {
+            sendJson(res, 200, { chat });
+          }
           return;
         }
 

@@ -1635,6 +1635,7 @@ export function App() {
                 clean={activeCleanText}
                 onCopyResponse={(text) => void copyText(text, 'Response copied')}
                 chat={displayedChat}
+                localMachine={activeMachineId === 'local'}
                 queued={codexQueued}
                 chatIsCached={!activeChat && Boolean(cachedChat)}
                 onReadPaneText={handleReadActivePaneText}

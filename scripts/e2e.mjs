@@ -7,6 +7,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -2811,6 +2812,55 @@ async function runSuite6(browser) {
       await input.fill('next unsent edit');
       assert.ok(await sendButton.locator('svg.lucide-arrow-up').isVisible());
       assert.ok(await sendButton.isEnabled());
+
+      // Only reports linked by an assistant message in this live session may be read.
+      const reportPath = '/abcdefghijklmnopqrstuvwx12345678/';
+      const reads = [];
+      const reader = createServer((req, res) => {
+        reads.push(req.url);
+        const data = JSON.stringify(['<script>shouldNotRender()</script>',
+          '# Release notes\n\n| Check | Result |\n| --- | --- |\n| Tests | OK |\n\n~~~mermaid\ngraph LR\n A --> B\n~~~']);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(data) });
+        res.end(data);
+      });
+      await new Promise(resolve => reader.listen(0, '127.0.0.1', resolve));
+      try {
+        const href = 'http://127.0.0.1:' + reader.address().port + reportPath + '#12';
+        fs.appendFileSync(codexFile, JSON.stringify({
+          timestamp: new Date().toISOString(), type: 'response_item',
+          payload: { type: 'message', id: 'answer-report', role: 'assistant',
+            content: [{ type: 'output_text', text: '[Read report](' + href + ')' }] },
+        }) + '\n');
+        const open = main2.getByRole('link', { name: 'Read report', exact: true });
+        await open.waitFor({ timeout: 5000 });
+        const post = async (sessionId, link) => fetch(srv.baseUrl + '/api/pane/p-codex/report', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId, messageId: 'answer-report', href: link }),
+        });
+        assert.equal((await post('another-session', href)).status, 404);
+        assert.equal((await post('codex-s6', href.slice(0, -1))).status, 404);
+        assert.deepEqual(reads, []);
+        await open.click();
+        const report = page2.getByRole('dialog', { name: 'Read report' });
+        await report.getByRole('heading', { name: 'Release notes' }).waitFor({ timeout: 5000 });
+        assert.equal(await report.getByRole('cell', { name: 'OK' }).count(), 1);
+        await report.getByTestId('mermaid-diagram').waitFor({ timeout: 10000 });
+        assert.ok(!(await report.innerText()).includes('shouldNotRender'));
+        assert.deepEqual(reads, [reportPath + '12']);
+        const chatScroll = () => main2.locator('.overflow-y-auto.overflow-x-hidden').first().evaluate(el => el.scrollTop);
+        const previousTop = await chatScroll();
+        const cdp = await page2.context().newCDPSession(page2);
+        for (const [type, x] of [['touchStart', 280], ['touchMove', 230], ['touchMove', 110], ['touchEnd', 0]]) {
+          await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x ? [{ x, y: 145 }] : [] });
+        }
+        await report.waitFor({ state: 'hidden', timeout: 3000 });
+        assert.equal(await chatScroll(), previousTop);
+        assert.equal(await input.inputValue(), 'next unsent edit');
+        assert.ok(await open.isVisible());
+      } finally {
+        reader.close();
+        reader.closeAllConnections();
+      }
 
       // Pressing on a session card starts fetching its transcript before the tap lands.
       await main2.getByRole('button', { name: 'Back to sessions' }).click();

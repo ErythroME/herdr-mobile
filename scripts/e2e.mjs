@@ -744,10 +744,14 @@ async function runSuite1(browser) {
     });
     assert.equal(await page.locator('aside section h2').count(), 0);
 
-    // Search button expands inline search & filters cleanly
+    // Search replaces the mobile toolbar without shifting the list.
+    const firstTitle = page.locator('aside h3').first();
+    const beforeSearch = await firstTitle.boundingBox();
     await page.locator('button[aria-label="Search sessions"]').click();
-    const searchInput = page.locator('input[placeholder="Search sessions, repos, messages…"]');
+    const searchInput = page.getByRole('searchbox', { name: 'Search sessions' });
     await searchInput.waitFor({ state: 'visible' });
+    assert.equal((await firstTitle.boundingBox()).y, beforeSearch.y);
+    assert.equal(await page.locator('aside h1').isVisible(), false);
     await searchInput.fill('legacy');
     await waitFor(
       async () => {
@@ -760,6 +764,11 @@ async function runSuite1(browser) {
     await waitFor(async () => (await getCardTitles(page)).length === 3, {
       label: 'clearing search restores 3 cards',
     });
+
+    assert.ok(await searchInput.evaluate(el => document.activeElement === el));
+    await page.getByRole('button', { name: 'Cancel search' }).click();
+    assert.ok(await page.locator('aside h1').isVisible());
+    assert.equal(await searchInput.count(), 0);
 
     // The terminal stays open and still has a title and history after the agent exits.
     const previousAgents = client.snapshot.agents;

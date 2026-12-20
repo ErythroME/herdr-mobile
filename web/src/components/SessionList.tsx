@@ -203,15 +203,6 @@ export function SessionList({
     [cancelPrefetch]
   );
 
-  // Auto-focus inline search input when opened
-  useEffect(() => {
-    if (!searchOpen) return;
-    const id = window.requestAnimationFrame(() => {
-      searchInputRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(id);
-  }, [searchOpen]);
-
   // A desktop selection must not silently limit the mobile feed.
   useEffect(() => {
     if (!desktopControls) {
@@ -791,7 +782,10 @@ export function SessionList({
         {/* Compact Native iOS-style Frosted Sticky Header */}
         <header className="inbox-header ios-glass-header pt-safe sticky top-0 z-20 border-b border-line px-3.5 pb-2.5 sm:px-4">
           {/* Top Row: Logo + Status | Search Toggle, Bell, Tunnel, + New */}
-          <div className="inbox-tools flex h-11 items-center justify-between gap-2 sm:h-12">
+          <div
+            hidden={!desktopControls && isSearchActive}
+            className="inbox-tools flex h-11 items-center justify-between gap-2 sm:h-12"
+          >
             <div className="flex min-w-0 items-center gap-2">
               <img
                 src="/icon.svg"
@@ -831,7 +825,7 @@ export function SessionList({
                 aria-pressed={isSearchActive}
                 className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-all active:scale-95 ${
                   isSearchActive
-                    ? 'border-violet-400/45 bg-violet-500/18 text-violet-800'
+                    ? 'border-line bg-reply text-accent'
                     : 'border-line bg-white/80 text-muted hover:border-zinc-300 hover:text-ink'
                 }`}
               >
@@ -890,40 +884,59 @@ export function SessionList({
             </div>
           </div>
 
-          {/* Expandable Inline Search Input (16px on mobile to prevent iOS Safari zoom) */}
           {isSearchActive && (
-            <div className="relative mt-2">
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.preventDefault();
-                    setQuery('');
-                    setSearchOpen(false);
-                  }
-                }}
-                placeholder="Search sessions, repos, messages…"
-                className="h-10 w-full rounded-xl border border-violet-400/30 bg-white pr-9 pl-9 text-[16px] text-ink placeholder:text-muted focus:border-violet-400/50 focus:outline-none sm:h-9 sm:text-[13px]"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  if (query) {
-                    setQuery('');
-                    searchInputRef.current?.focus();
-                  } else {
-                    setSearchOpen(false);
-                  }
-                }}
-                aria-label={query ? 'Clear search' : 'Close search'}
-                className="absolute top-1/2 right-1.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:bg-zinc-100 hover:text-ink"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+            <div className={desktopControls ? 'mt-2' : 'flex h-[60px] items-center gap-3'}>
+              <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl bg-subtle pl-3 text-muted focus-within:text-accent">
+                <Search aria-hidden className="h-4 w-4 shrink-0" />
+                <input
+                  ref={searchInputRef}
+                  autoFocus
+                  type="text"
+                  role="searchbox"
+                  aria-label="Search sessions"
+                  enterKeyHint="search"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      handleToggleSearch();
+                    } else if (e.key === 'Enter' && !desktopControls) {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  placeholder="Search sessions"
+                  className="h-full min-w-0 flex-1 bg-transparent pr-2 text-[16px] text-ink placeholder:text-muted focus:outline-none"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                    aria-label="Clear search"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center text-muted active:text-ink"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              {!desktopControls && (
+                <button
+                  type="button"
+                  aria-label="Cancel search"
+                  onClick={handleToggleSearch}
+                  className="h-11 shrink-0 text-[15px] font-medium text-accent active:opacity-60"
+                >
+                  Cancel
+                </button>
+              )}
             </div>
           )}
 

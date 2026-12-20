@@ -489,6 +489,9 @@ export function getPaneDisplayInfo(pane: PaneInfo, tab?: TabInfo): PaneDisplayIn
       : null;
   const folder = basenamePath(pane.cwd);
 
+  if (tabLabel && /^\d+$/.test(tabLabel) && pane.agent === 'claude') {
+    return { title: specificTermTitle || 'Claude Code', subtitle: null, tabLabel };
+  }
   if (tabLabel) {
     const subtitle =
       specificTermTitle && specificTermTitle.toLowerCase() !== tabLabel.toLowerCase()

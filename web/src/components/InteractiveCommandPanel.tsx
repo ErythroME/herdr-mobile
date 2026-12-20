@@ -780,6 +780,9 @@ export function extractInteractiveCommandPanel(
   brand: string,
   activeSlashCommand?: ActiveSlashCommand | null
 ): InteractivePanelData | null {
+  if (!activeSlashCommand && brand === 'codex' && /^\s*›\s+Ask a follow-up question\s*$/im.test(clean)) {
+    return null;
+  }
   if (activeSlashCommand) {
     const unchanged = clean.trim() === activeSlashCommand.baselineClean.trim();
     if (unchanged) {

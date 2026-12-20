@@ -4764,7 +4764,7 @@ describe('1-tap session creation and folder picker APIs', () => {
     }
   });
 
-  it('creates tab/workspace/split sessions via POST /api/session/create and starts agent with fallback', async () => {
+  it('creates tab/workspace/split sessions via POST /api/session/create and checks agent startup', async () => {
     const mock = new MockHerdrClient();
     const app = createTestAppServer({
       port: 0,
@@ -4815,7 +4815,7 @@ describe('1-tap session creation and folder picker APIs', () => {
       assert.match(startOpts.name ?? '', /^[a-z][a-z0-9_-]{0,31}$/);
       assert.ok((startOpts.name ?? '').startsWith('claude-'));
 
-      // 2. Workspace mode where startAgent fails -> falls back to sendText + sendKeys(['enter'])
+      // A failed agent launch must not type another command into an unknown terminal.
       mock.calls = [];
       mock.failStartAgentWith = new HerdrRpcError('prompt_not_ready', 'Shell prompt not ready');
       const wsRes = await fetch(`${baseUrl}/api/session/create`, {
@@ -4830,25 +4830,17 @@ describe('1-tap session creation and folder picker APIs', () => {
         }),
       });
       mock.failStartAgentWith = null;
-      assert.equal(wsRes.status, 200);
-      const wsBody = (await wsRes.json()) as Record<string, unknown>;
-      assert.deepEqual(wsBody, {
-        ok: true,
-        workspaceId: 'ws-2',
-        tabId: 'tab-3',
-        paneId: 'pane-ws-2',
-        agentStarted: true,
+      assert.equal(wsRes.status, 409);
+      assert.ok(mock.calls.some(c => c.method === 'startAgent'));
+      assert.ok(!mock.calls.some(c => ['sendInput', 'sendText', 'sendKeys'].includes(c.method)));
+
+      mock.calls = [];
+      const misrouted = await fetch(baseUrl + '/api/pane/pane-shell/prompt', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'which model?', expectedAgent: 'claude' }),
       });
-      assert.ok(mock.calls.some((c) => c.method === 'createWorkspace'));
-      assert.ok(mock.calls.some((c) => c.method === 'startAgent'));
-      assert.deepEqual(
-        mock.calls.find((c) => c.method === 'sendText'),
-        { method: 'sendText', args: ['pane-ws-2', 'codex --model gpt-5'] },
-      );
-      assert.deepEqual(
-        mock.calls.find((c) => c.method === 'sendKeys'),
-        { method: 'sendKeys', args: ['pane-ws-2', ['enter']] },
-      );
+      assert.equal(misrouted.status, 409);
+      assert.ok(!mock.calls.some(c => ['promptAgent', 'sendInput', 'sendText', 'sendKeys'].includes(c.method)));
 
       // 3. Split mode requires targetPaneId
       const badSplitRes = await fetch(`${baseUrl}/api/session/create`, {

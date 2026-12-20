@@ -47,6 +47,8 @@ import {
 import {
   attachCodexGoals,
   isCodexSessionPickerScreen,
+  isCodexSideScreen,
+  readCodexSideChat,
   isFreshCodexScreen,
   isFreshOpenCodeScreen,
   isFreshPiScreen,
@@ -406,6 +408,7 @@ function fallbackPreviewLine(pane: HerdrPane | undefined, text: string): string 
     return '';
   }
   const agentName = pane ? paneAgentName(pane) : '';
+  if (agentName.includes('claude') && /Claude Code v\d/i.test(text) && /^\s*❯\s*$/m.test(text)) return '';
   if (agentName.includes('opencode') && isFreshOpenCodeScreen(text)) return '';
   if (isPiAgentName(agentName) && isFreshPiScreen(text)) return '';
   return extractPreviewLine(text);
@@ -844,6 +847,10 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           ? await machine.client?.getCodexResumeId?.(paneId).catch(() => null)
           : null;
         const id = reported || resumed;
+        if (visibleText && isCodexSideScreen(visibleText)) {
+          // Never replace the parent's notification state with a side conversation.
+          return id ? readCodexSideChat(id, pane, opts).catch(() => null) : null;
+        }
         const chat = id && !fresh
           ? await readCodexTranscript(id, reported ? pane.agent_session?.kind : 'id', opts)
           : null;
@@ -1176,20 +1183,38 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     text: string,
     useAgentPrompt?: boolean,
     onlyWhenReady = false,
+    expectedAgent?: string,
+    sideChatId?: string,
   ): Promise<{ method: 'agent.prompt' | 'pane.send_text' }> {
-    if (onlyWhenReady) {
-      // Sent on a status the phone saw a moment ago (the model chip): check the agent now, and
-      // never fall back to typing, which on an approval menu would pick the highlighted option.
+    if (onlyWhenReady || expectedAgent) {
+      // Check again before sending: a failed launch or exited agent can leave a shell here.
+      // Never fall back to shell input for a chat addressed to a specific agent.
       let snap: HerdrSnapshot | null;
       try {
         snap = await client.getSnapshot();
       } catch {
+        if (expectedAgent) throw new AgentNotReadyError('Could not verify the current agent.');
         snap = getMachineState(machineId).cachedSnapshot;
       }
       const agent = snap?.agents?.find((a) => a.pane_id === paneId);
       const pane = snap?.panes?.find((p) => (p.pane_id ?? p.id) === paneId);
       const status = (agent?.agent_status ?? agent?.status ?? pane?.agent_status)?.toLowerCase();
-      if (!(agent || pane?.agent) || status === 'blocked' || status === 'working') {
+      const actual = pane?.agent || agent?.agent || agent?.kind;
+      if (expectedAgent && (actual !== expectedAgent || agent?.launch_pending || agent?.interactive_ready === false)) {
+        throw new AgentNotReadyError('The requested agent is not ready. Nothing was sent.');
+      }
+      if (expectedAgent === 'codex' && pane && machineId === 'local') {
+        const screen = await client.readPane(paneId, { source: 'visible', format: 'text', strip_ansi: true });
+        const side = isCodexSideScreen(screen);
+        if (side !== Boolean(sideChatId)) throw new AgentNotReadyError('The current conversation changed.');
+        if (sideChatId) {
+          const chat = await readTranscriptForMachine(await resolveMachineEntry(machineId), pane, screen);
+          if (!chat?.sideChat || chat.sessionId !== sideChatId) {
+            throw new AgentNotReadyError('The side conversation changed.');
+          }
+        }
+      }
+      if (!(agent || pane?.agent) || (onlyWhenReady && (status === 'blocked' || status === 'working'))) {
         throw new AgentNotReadyError('The agent is busy or waiting for an answer, so nothing was sent.');
       }
       try {
@@ -2741,6 +2766,10 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
             });
             agentStarted = true;
           } catch {
+            if (agentKind === 'claude' || agentKind === 'codex') {
+              sendJson(res, 409, { error: 'Could not confirm agent startup. Check the terminal before retrying.' });
+              return;
+            }
             try {
               const commandLine = [agentKind, ...(args ?? [])].join(' ');
               await client.sendText(paneId, commandLine);
@@ -2903,6 +2932,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
               body.text,
               useAgentPrompt,
               body.onlyWhenReady === true,
+              body.expectedAgent === 'claude' || body.expectedAgent === 'codex' ? body.expectedAgent : undefined,
+              typeof body.sideChatId === 'string' ? body.sideChatId : undefined,
             );
           } catch (err) {
             if (err instanceof AgentNotReadyError) {

@@ -1367,6 +1367,7 @@ export function CleanReaderView({
     });
   }, [liveTerminalErrors, hasChat, chat]);
 
+  const showGoal = pane.goal && !chat?.sideChat;
   const rawInteractivePanel = useMemo(
     () => (isAiAgent ? extractInteractiveCommandPanel(clean, effectiveBrand, activeSlashCommand) : null),
     [isAiAgent, clean, effectiveBrand, activeSlashCommand]
@@ -1481,13 +1482,13 @@ export function CleanReaderView({
         </div>
       )}
 
-      {pane.goal && <GoalSummary key={pane.goal.id} goal={pane.goal} />}
+      {showGoal && pane.goal && <GoalSummary key={pane.goal.id} goal={pane.goal} />}
 
       {/* Main Scroll Region */}
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className={pane.goal ? 'flex-1 overflow-y-auto overflow-x-hidden [&>div]:!pt-3' : 'flex-1 overflow-y-auto overflow-x-hidden'}
+        className={showGoal ? 'flex-1 overflow-y-auto overflow-x-hidden [&>div]:!pt-3' : 'flex-1 overflow-y-auto overflow-x-hidden'}
       >
         {hasChat && chat ? (
           <div className="mx-auto max-w-3xl space-y-4 px-4 pt-[calc(var(--safe-top-effective,0px)+3.5rem)] pb-4 sm:px-5 sm:pt-16">

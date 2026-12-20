@@ -330,6 +330,9 @@ export function NewSessionModal({
         args: parsedArgs.length > 0 ? parsedArgs : undefined,
       });
 
+      if (!res.paneId || (!isShellSelected && res.agentStarted === false)) {
+        throw new Error('Could not confirm agent startup. Check the terminal before retrying.');
+      }
       onCreated(res.paneId, effectiveAgentKind);
       onClose();
     } catch (err) {

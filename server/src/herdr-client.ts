@@ -6,6 +6,7 @@ import path from 'node:path';
 import type {
   AgentManifestEntry,
   AgentStartOptions,
+  HerdrAgent,
   HerdrEvent,
   HerdrSnapshot,
   IHerdrClient,
@@ -554,7 +555,18 @@ export class HerdrClient extends EventEmitter implements IHerdrClient {
     if (opts.args && opts.args.length > 0) {
       params.args = opts.args;
     }
-    await this.rpc('agent.start', params);
+    const { agent } = await this.rpc<{ agent?: HerdrAgent }>('agent.start', params);
+    // The launch ACK can precede the CLI prompt by several seconds on Windows.
+    if (agent?.launch_pending || agent?.interactive_ready === false) {
+      const ready = await this.rpc<{ agent?: HerdrAgent }>('agent.wait', {
+        target: opts.pane_id, timeout_ms: 30000,
+      }, 35000);
+      const current = ready.agent;
+      if (!current || current.pane_id !== opts.pane_id || current.launch_pending ||
+          current.interactive_ready === false || (current.agent ?? current.kind) !== opts.kind) {
+        throw new HerdrRpcError('agent_not_ready', 'The requested agent did not start.');
+      }
+    }
   }
 
   async listAgentManifests(): Promise<AgentManifestEntry[]> {

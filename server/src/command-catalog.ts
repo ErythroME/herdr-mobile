@@ -12,6 +12,7 @@ interface BuiltinCommandDef {
 
 const BUILTIN_SLASH_COMMANDS: Record<string, BuiltinCommandDef[]> = {
   claude: [
+    { name: 'btw', description: 'Ask a side question', argsHint: '[question]' },
     { name: 'model', description: 'Switch Claude model', argsHint: '[model]', interactive: true },
     { name: 'compact', description: 'Compact conversation context', argsHint: '[focus]' },
     { name: 'clear', description: 'Clear conversation history' },
@@ -33,6 +34,7 @@ const BUILTIN_SLASH_COMMANDS: Record<string, BuiltinCommandDef[]> = {
   ],
   // Built-ins from Codex CLI 0.174.0. Availability varies by release and feature flags.
   codex: [
+    { name: 'btw', description: 'Ask a side question', argsHint: '[question]' },
     { name: 'goal', description: 'Set or view the current goal', argsHint: '[objective]' },
     { name: 'side', description: 'Start a side conversation', argsHint: '[message]' },
     { name: 'model', description: 'Choose a model and reasoning effort', interactive: true },

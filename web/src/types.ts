@@ -55,6 +55,7 @@ export interface PaneInfo {
 }
 
 export interface AgentInfo {
+  launch_pending?: boolean;
   pane_id?: string;
   terminal_id?: string;
   kind?: string;
@@ -217,6 +218,7 @@ export interface ChatSettings {
 }
 
 export interface ChatTranscript {
+  sideChat?: boolean;
   source: string;
   sessionId: string;
   messages: ChatMessage[];

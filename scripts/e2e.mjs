@@ -2355,6 +2355,26 @@ async function runSuite6(browser) {
     const codexGoalsDbPath = path.join(tmpDir, 'goals.sqlite');
     const sqlite = await import('node:sqlite').catch(() => null);
     if (sqlite) {
+      const state = new sqlite.DatabaseSync(path.join(tmpDir, 'state_5.sqlite'));
+      try {
+        state.exec("CREATE TABLE threads (id TEXT, name TEXT, title TEXT, attached_thread_parent_id TEXT, thread_source TEXT, archived INTEGER);" +
+          "INSERT INTO threads VALUES ('wrong', 'Notes', 'Side question', 'unrelated', 'tui_side_chat', 0);" +
+          "INSERT INTO threads VALUES ('side-s6', 'Notes', 'Side question', 'codex-s6', 'tui_side_chat', 0);");
+      } finally {
+        state.close();
+      }
+      const sideMessages = [
+        ['user', 'Inherited text that must stay out of side chat'],
+        ['user', 'Side conversation boundary.\n\nEverything before this boundary is inherited history from the parent thread.'],
+        ['user', 'Side question'],
+        ['assistant', 'Side response\n\n1. First point\n2. Second point'],
+      ];
+      fs.writeFileSync(path.join(codexDayDir, 'rollout-2026-12-14-side-s6.jsonl'),
+        sideMessages.map(([role, text]) => JSON.stringify({ type: 'response_item', timestamp: nowIso,
+          payload: { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] },
+        })).join('\n') + '\n');
+    }
+    if (sqlite) {
       const db = new sqlite.DatabaseSync(codexGoalsDbPath);
       try {
         db.exec(`CREATE TABLE thread_goals (thread_id TEXT PRIMARY KEY, goal_id TEXT, objective TEXT,
@@ -2545,6 +2565,23 @@ async function runSuite6(browser) {
     const commands = main.getByRole('listbox', { name: 'Command suggestions' });
     await commandInput.fill('/');
     await commands.getByText('/subagents', { exact: true }).waitFor({ state: 'attached' });
+    await commandInput.fill('/bt');
+    await commands.getByText('/btw', { exact: true }).click();
+    assert.equal(await commandInput.inputValue(), '/btw ');
+    if (sqlite) {
+      await commandInput.fill('/btw Side question');
+      await main.getByRole('button', { name: 'Send message' }).click();
+      await waitFor(() => client.calls.some(c => c.method === 'promptAgent' && c.args[1] === '/btw Side question'));
+      const side = ' Notes ×    +  ›\n› Side question\n1. First point\n2. Second point\n› Ask a follow-up question';
+      setScreen(side);
+      await main.getByText('Side response', { exact: true }).waitFor({ timeout: 5000 });
+      assert.equal(await main.getByTestId('interactive-command-panel').count(), 0);
+      assert.equal(await main.getByTestId('structured-question-card').count(), 0);
+      assert.equal(await main.locator('.md-content ol li').count(), 2);
+      assert.doesNotMatch(await main.innerText(), /Inherited text|Side conversation boundary|hello codex/);
+      setScreen(codexVisible);
+      await codexReply.waitFor({ timeout: 5000 });
+    }
     await commandInput.fill('/go');
     await commands.getByText('/goal', { exact: true }).waitFor();
     assert.equal(await commands.getByText('/logout', { exact: true }).count(), 0);

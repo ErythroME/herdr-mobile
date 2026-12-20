@@ -501,7 +501,7 @@ export function App() {
     const agents = new Map(snapshot.agents.map((agent) => [agent.pane_id, agent]));
     const panes = snapshot.panes.filter((pane) => {
       const agent = agents.get(pane.pane_id);
-      return agent && (!agent.terminal_id || !pane.terminal_id || agent.terminal_id === pane.terminal_id);
+      return agent && !agent.launch_pending && (!agent.terminal_id || !pane.terminal_id || agent.terminal_id === pane.terminal_id);
     });
     return { ...snapshot, panes };
   }, [desktopControls, snapshot]);
@@ -1091,7 +1091,8 @@ export function App() {
       if (!activePane) throw new Error('Session no longer available');
       const paneKey = `${activeMachineId}:${activePane.pane_id}`;
       const trimmed = text.trim();
-      const slashCommand = trimmed.startsWith('/')
+      const sideQuestion = /^\/(?:btw|side)(?:\s|$)/i.test(trimmed);
+      const slashCommand = trimmed.startsWith('/') && !sideQuestion
         ? { command: trimmed.split(/\s+/)[0] || trimmed, sentAt: Date.now(), baselineClean: activeCleanText }
         : null;
       if (slashCommand) {
@@ -1105,7 +1106,10 @@ export function App() {
         });
       }
       try {
-        await sendPrompt(activePane.pane_id, text, undefined, opts?.onlyWhenReady);
+        const expected = activePane.agent || launchedAgents[paneKey] || activeChat?.source;
+        await sendPrompt(activePane.pane_id, text, undefined, opts?.onlyWhenReady,
+          expected === 'codex' || expected === 'claude' ? expected : undefined,
+          activeChat?.sideChat ? activeChat.sessionId : undefined);
         recordPaneInteraction(activeMachineId, activePane.pane_id);
       } catch (err) {
         // Nothing reached the agent: stop waiting for this command's output (unless a newer one came).
@@ -1120,7 +1124,7 @@ export function App() {
         throw err;
       }
     },
-    [activePane, activeMachineId, activeCleanText, recordPaneInteraction, sendPrompt]
+    [activePane, activeMachineId, activeCleanText, recordPaneInteraction, sendPrompt, launchedAgents, activeChat]
   );
 
   const handleDismissSlashCommand = useCallback(() => {
@@ -1297,6 +1301,9 @@ export function App() {
                     />
                   )}
                   <h2 className="truncate text-[14.5px] font-semibold tracking-tight text-ink">
+                    {viewMode === 'clean' && activeChat?.sideChat && (
+                      <span className="mr-2 font-medium text-accent">Side chat</span>
+                    )}
                     {showSessionDetails ? activeTitle : tuiMode === 'shell' ? 'Shell' : 'Herdr TUI'}
                   </h2>
                   {activeMachineId !== 'local' && (
@@ -1583,7 +1590,7 @@ export function App() {
           ) : activePane ? (
             viewMode === 'clean' ? (
               <CleanReaderView
-                key={JSON.stringify([activeMachineId, activePane.pane_id, activePane.terminal_id])}
+                key={JSON.stringify([activeMachineId, activePane.pane_id, activePane.terminal_id, activeChat?.sideChat && activeChat.sessionId])}
                 clean={activeCleanText}
                 onCopyResponse={(text) => void copyText(text, 'Response copied')}
                 chat={displayedChat}

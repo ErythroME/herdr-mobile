@@ -45,6 +45,7 @@ interface CodexTurn {
 }
 
 export interface ChatTranscript {
+  sideChat?: boolean;
   turn?: CodexTurn;
   source: string;
   sessionId: string;
@@ -2307,6 +2308,10 @@ function applyCodexJsonlLine(state: CodexParseState, rawLine: string): void {
         }
       }
       const text = parts.join('\n\n').trim();
+      if (text.startsWith('Side conversation boundary.\n\nEverything before this boundary is inherited history')) {
+        Object.assign(state, createCodexParseState(), { turn: undefined });
+        return;
+      }
       if (text) {
         const id = typeof payload.id === 'string' && payload.id ? payload.id : `u-${++state.seq}`;
         state.messages.push({
@@ -5964,6 +5969,44 @@ async function loadNodeSqlite(): Promise<NodeSqliteModule | null> {
     cachedSqliteModule = null;
   }
   return cachedSqliteModule;
+}
+
+// Codex keeps reporting the parent ID to Herdr when a side tab is in front.
+export function isCodexSideScreen(screen: string): boolean {
+  return /^\s*›\s+Ask a follow-up question\s*$/im.test(screen) ||
+    /^[^\n]*×\s+\+\s*›?\s*$/m.test(screen.split('\n', 2).join('\n'));
+}
+
+export async function readCodexSideChat(parentId: string, pane: HerdrPane, opts: TranscriptReaderOptions) {
+  const file = path.join(path.dirname(codexSessionsDirOf(opts)), 'state_5.sqlite');
+  const sqlite = await loadNodeSqlite();
+  if (!sqlite || !await fileExists(file)) return null;
+  const screen = opts.visibleText ?? '';
+  const title = asString(pane.terminal_title_stripped).split(' | ')[0].trim();
+  const db = new sqlite.DatabaseSync(file, { readOnly: true });
+  const matches: string[] = [];
+  try {
+    const rows = db.prepare(
+      "SELECT id, name, title FROM threads WHERE attached_thread_parent_id = ? AND thread_source = 'tui_side_chat' AND archived = 0"
+    ).all(parentId);
+    for (const row of rows) {
+      const thread = asRecord(row);
+      if (!thread || !asString(thread.id)) continue;
+      const name = nonEmptyString(thread.name);
+      const prompt = nonEmptyString(thread.title);
+      if ((name && (title === name || screen.includes(' · ' + name + ' · '))) ||
+          (prompt && screen.split('\n').some(line => line.trim() === '› ' + prompt))) {
+        matches.push(asString(thread.id));
+      }
+    }
+  } catch {
+    return null;
+  } finally {
+    db.close();
+  }
+  if (matches.length !== 1) return null;
+  const chat = await readCodexTranscript(matches[0], 'id', opts);
+  return chat?.sessionId === matches[0] ? { ...chat, sideChat: true } : null;
 }
 
 // Goal events can predate the transcript tail, and usage changes between events.

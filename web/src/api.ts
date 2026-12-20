@@ -103,12 +103,12 @@ export const api = {
       body: JSON.stringify({}),
     }),
   /** `onlyWhenReady`: only to an agent that is neither busy nor waiting for an answer (else 409). */
-  sendPrompt: (paneId: string, text: string, useAgentPrompt?: boolean, machine?: string, onlyWhenReady?: boolean) =>
+  sendPrompt: (paneId: string, text: string, useAgentPrompt?: boolean, machine?: string, onlyWhenReady?: boolean, expectedAgent?: string, sideChatId?: string) =>
     request<{ ok: boolean; method?: string }>(
       withMachine(`/api/pane/${encodeURIComponent(paneId)}/prompt`, machine),
       {
         method: 'POST',
-        body: JSON.stringify({ text, useAgentPrompt, ...(onlyWhenReady ? { onlyWhenReady: true } : {}) }),
+        body: JSON.stringify({ text, useAgentPrompt, expectedAgent, sideChatId, ...(onlyWhenReady ? { onlyWhenReady: true } : {}) }),
       }
     ),
   answerCodexQuestion: (paneId: string, machine: string, title: string, labels: string[], index: number) =>

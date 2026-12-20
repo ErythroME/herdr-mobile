@@ -3306,14 +3306,16 @@ async function runSuite9(browser) {
 
     // Simulate an edge-to-edge viewport, including a subsequent rotation.
     const cdp = await pwaCtx.context.newCDPSession(pwaPage);
-    const swipe = async (x, y, dx, dy = 0) => {
+    const swipe = async (x, y, dx, dy = 0, duringDrag) => {
       const touch = (type, step) => cdp.send('Input.dispatchTouchEvent', {
         type, touchPoints: step === null ? [] : [{ x: x + dx * step, y: y + dy * step }],
       });
       await touch('touchStart', 0);
       await touch('touchMove', 0.3);
       await touch('touchMove', 1);
+      if (duringDrag) await duringDrag();
       await touch('touchEnd', null);
+      await pwaPage.locator('[data-dragging]').waitFor({ state: 'detached', timeout: 2000 });
       await pwaPage.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     };
     const setInset = async (top) => {
@@ -3339,14 +3341,22 @@ async function runSuite9(browser) {
     assert.ok(await pwaPage.getByRole('button', { name: 'Back to sessions' }).isVisible());
     await pwaPage.setViewportSize(MOBILE_VIEWPORT);
 
-    await swipe(280, 360, -30);
+    const chatPage = pwaPage.locator('main');
+    const checkDrag = async (offset) => {
+      await waitFor(async () => Math.abs((await chatPage.boundingBox()).x - offset) < 2,
+        { timeout: 1500, label: 'page follows the finger' });
+      assert.ok(await homeHeader.isVisible(), 'real session list is revealed while dragging');
+    };
+    await swipe(280, 360, -30, 0, () => checkDrag(-30));
+    assert.equal((await chatPage.boundingBox()).x, 0, 'a short drag springs back');
+    assert.ok(!await homeHeader.isVisible());
     await swipe(280, 360, -90, -180);
     assert.ok(await pwaPage.locator('main').isVisible(), 'short and vertical gestures stay in chat');
     await pwaPage.locator('main textarea').fill('unsent draft');
     const inputBox = await pwaPage.locator('main textarea').boundingBox();
     await swipe(inputBox.x + inputBox.width - 10, inputBox.y + 12, -140);
     assert.ok(await pwaPage.locator('main').isVisible(), 'editing a draft must not navigate back');
-    await swipe(280, 360, -180);
+    await swipe(280, 360, -180, 0, () => checkDrag(-180));
     await homeHeader.waitFor({ state: 'visible', timeout: 3000 });
     await pwaPage.getByRole('button', { name: 'Search sessions' }).tap();
     await pwaPage.getByRole('searchbox').waitFor();
@@ -3408,7 +3418,12 @@ async function runSuite9(browser) {
     await swipe(20, 210, 154);
     await openTerminal.waitFor({ timeout: 3000 });
     assert.equal(await pwaPage.locator('main textarea').inputValue(), 'unsent draft');
-    await swipe(20, 210, 154);
+    await pwaPage.emulateMedia({ reducedMotion: 'reduce' });
+    await swipe(20, 210, 154, 0, async () => {
+      assert.equal((await chatPage.boundingBox()).x, 0, 'reduced motion keeps the page still');
+      assert.ok(!await homeHeader.isVisible());
+    });
+    await pwaPage.emulateMedia({ reducedMotion: 'no-preference' });
     await homeHeader.waitFor({ state: 'visible', timeout: 3000 });
     for (const name of ['Notifications', 'New Session']) {
       await homeHeader.getByRole('button', { name, exact: true }).tap();

@@ -1194,8 +1194,10 @@ export function App() {
     }
   };
   const backFromChat = inSideChat ? () => void switchChat('main') : backToSessions;
+  const listRef = useRef<HTMLElement>(null);
   const sessionSwipe = useSwipeBack(
-    viewMode === 'tui' && activePane ? () => setViewMode('clean') : backFromChat
+    viewMode === 'tui' && activePane ? () => setViewMode('clean') : backFromChat,
+    mobileScreen === 'session' && viewMode === 'clean' && !inSideChat ? listRef : undefined,
   );
 
   if (!healthChecked) {
@@ -1235,6 +1237,8 @@ export function App() {
     <div className="app-shell flex bg-canvas text-ink">
       {/* Left Sidebar (Desktop) / Full-Screen Home Feed (Mobile when mobileScreen === 'list') */}
       <aside
+        ref={listRef}
+        inert={!desktopControls && mobileScreen !== 'list'}
         className={`h-full shrink-0 border-r border-line ${
           desktopControls
             ? sidebarOpen ? 'flex w-[320px] lg:w-[348px]' : 'hidden'

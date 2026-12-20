@@ -84,6 +84,19 @@
   overflow: hidden;
 }
 
+/* Reveal the actual list without resizing the chat or losing the list's scroll position. */
+.app-shell > aside[data-revealed] {
+  display: flex;
+  position: absolute;
+  inset: 0 var(--safe-right) 0 var(--safe-left);
+  pointer-events: none;
+}
+
+.app-shell > main[data-dragging] {
+  z-index: 1;
+  box-shadow: 0 0 24px rgb(0 0 0 / 12%);
+}
+
 /* Modal backdrop aligned to the live visual viewport above the mobile keyboard */
 .modal-viewport {
   position: fixed;

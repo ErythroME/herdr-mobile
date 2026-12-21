@@ -25,6 +25,7 @@ import {
 import { extractImageCandidates, formatBytes } from '../utils/images';
 import { formatModelEffort } from '../utils/agentSettings';
 import { isQuestionAnsweredByPrompt } from '../utils/menuSafety';
+import { codexFollowUp } from '../../../server/src/codex-follow-up';
 import {
   InteractiveCommandCard,
   extractInteractiveCommandPanel,
@@ -1460,9 +1461,9 @@ export function CleanReaderView({
   const lastPrompt = chat?.messages.map((message) => message.role).lastIndexOf('user') ?? -1;
   const currentSteps = turnSteps.slice(lastPrompt + 1);
   // Only replace a live picker when the structured card can submit this exact question.
+  const followUp = effectiveBrand === 'codex' ? codexFollowUp(clean) : null;
   const pickerText = interactivePanel?.isInteractive && !chatIsCached && onAnswerCodex &&
-    /enter\s+submit\b.*shift\s*\+\s*(?:→|right)\s+main prompt/i.test(clean)
-    ? clean.split(/Queued follow-up inputs/i).at(-1)?.replace(/\s+/g, '') : null;
+    followUp?.kind === 'choices' ? followUp.lines.join('').replace(/\s+/g, '') : null;
   const pickerQuestion = pickerText && currentSteps.flatMap(({ pinned }) => pinned).find(tool => {
     if (tool.name !== 'request_user_input_async' || tool.status === 'error') return false;
     const groups = parseStructuredQuestionTool(tool)?.groups;
@@ -1572,7 +1573,8 @@ export function CleanReaderView({
                       return <ToolCallPill key={tool.id} tool={tool} />;
                     }
                     const isCodexQuestion = tool.name === 'request_user_input_async';
-                    if (msgIdx > lastPrompt && interactivePanel?.isInteractive && tool !== pickerQuestion) return null;
+                    if (msgIdx > lastPrompt && (interactivePanel?.isInteractive || followUp?.kind === 'text') &&
+                        tool !== pickerQuestion) return null;
                     // A saved copy may be out of date: it never answers anything.
                     const canControlRunningAskUser = Boolean(
                       questionData.kind === 'ask_user' && msgIdx > lastPrompt &&
@@ -1642,7 +1644,12 @@ export function CleanReaderView({
               </div>
             )}
 
-            {!interactivePanel && !hasQuestion && isBlocked && (
+            {followUp?.kind === 'text' ? (
+              <div className="space-y-1 break-words text-sm text-body">
+                <p>{followUp.lines.join(' ')}</p>
+                <p className="text-xs text-muted">Answer in Terminal or send a new message below.</p>
+              </div>
+            ) : !interactivePanel && !hasQuestion && isBlocked && (
               <div role="status" className="space-y-1 text-sm text-amber-800">
                 <p className="font-medium">Waiting for your reply</p>
                 {liveTailLines.map((line, idx) => (

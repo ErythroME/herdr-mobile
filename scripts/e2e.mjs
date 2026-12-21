@@ -2507,11 +2507,45 @@ async function runSuite6(browser) {
       '  2. Review diff', '  3. Run tests', '  4. Other',
       'enter submit   ctrl+] skip   shift+→ main prompt',
     ].join('\n');
+    const history = [
+      '› See [details]', '• Previous reply', '↪ Re: Which plan?', '  Balanced',
+      '▸ 5 tool calls · Ran Get-ChildItem', 'Working (1m 03s • esc to interrupt)',
+    ].join('\n');
+    const question = [
+      '• Queued follow-up inputs', '  1 of 3', '  How many days?', '  Type your answer',
+      '  enter submit   ctrl+] skip   shift+→ main prompt   shift+← next question',
+    ].join('\n');
+    for (const prefix of [history, history.replace('5 tool calls · Ran Get-ChildItem', 'Called browser_snapshot')]) {
+      await showCodex(prefix + '\n' + question);
+      await main.getByText('How many days?', { exact: true }).waitFor();
+      assert.equal(await main.getByTestId('interactive-command-panel').count(), 0);
+      assert.equal(await qCard.count(), 0);
+      assert.ok(!(await main.innerText()).includes('esc to interrupt'));
+    }
+    const queued = '• Queued follow-up inputs\n  ? 3 questions\n  shift+← to answer\n› Ask Codex to do anything';
+    const codexAgent = client.snapshot.agents.find(a => a.pane_id === 'p-codex');
+    codexAgent.status = 'blocked';
+    const beforeSend = client.calls.length;
+    const sendKeys = client.sendKeys.bind(client);
+    client.sendKeys = async (id, keys) => {
+      await sendKeys(id, keys);
+      if (keys[0] === 'Shift+Right') client.paneContent[id] = { clean: queued, ansi: queued };
+    };
+    await main.locator('textarea').fill('Use the calendar');
+    await main.getByRole('button', { name: 'Send message' }).click();
+    await waitFor(async () => (await main.locator('textarea').inputValue()) === '', { label: 'Sent to main input' });
+    assert.deepEqual(client.calls.slice(beforeSend).filter(c =>
+      ['sendKeys', 'sendInput', 'sendText', 'promptAgent'].includes(c.method)).map(c => c.args[1]),
+      [['Shift+Right'], { text: 'Use the calendar', keys: ['Right', 'Enter'] }]);
+    client.sendKeys = sendKeys;
+    codexAgent.status = 'idle';
     await showCodex(openPicker);
     assert.equal(await qCard.getByTestId('structured-question-option').count(), 3);
     assert.equal(await main.getByTestId('interactive-command-panel').count(), 0);
-    await showCodex(openPicker.replace('Choose a plan', 'Different question'));
+    await showCodex(history + '\n' + openPicker.replace('Choose a plan', 'Different question'));
     await main.getByTestId('interactive-command-panel').waitFor();
+    assert.equal(await main.getByTestId('interactive-menu-option').count(), 4);
+    assert.ok(!(await main.getByTestId('interactive-command-panel').innerText()).includes('Get-ChildItem'));
     assert.equal(await qCard.count(), 0);
     await showCodex(codexVisible);
     await qCard.waitFor();

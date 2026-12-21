@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CornerDownLeft, Loader2, Terminal, X } from 'lucide-react';
 import { useDesktopControls } from '../hooks/useDesktopControls';
 import { isRiskyOptionLabel, menuDigestLine } from '../utils/menuSafety';
+import { codexFollowUp } from '../../../server/src/codex-follow-up';
 
 export interface ActiveSlashCommand {
   command: string;
@@ -780,6 +781,9 @@ export function extractInteractiveCommandPanel(
   brand: string,
   activeSlashCommand?: ActiveSlashCommand | null
 ): InteractivePanelData | null {
+  const followUp = brand === 'codex' ? codexFollowUp(clean) : null;
+  if (followUp && followUp.kind !== 'choices') return null;
+  if (followUp) activeSlashCommand = null;
   if (!activeSlashCommand && brand === 'codex' && /^\s*›\s+Ask a follow-up question\s*$/im.test(clean)) {
     return null;
   }
@@ -826,7 +830,7 @@ export function extractInteractiveCommandPanel(
     };
   }
 
-  const lines = sliceActivePanelFromRaw(clean, brand, null);
+  const lines = followUp?.lines ?? sliceActivePanelFromRaw(clean, brand, null);
   if (lines.length === 0) return null;
   const {
     items,
@@ -841,6 +845,10 @@ export function extractInteractiveCommandPanel(
   // (❯/›/→/▸/►/●). Only allow cursorless auto-detect for compact standalone dialogs (like
   // OpenCode's boxed "Help   esc/enter") that start with an explicit dialog header.
   if (optionCount > 0 && selectedOptionIndex < 0) return null;
+  // Codex uses a disclosure triangle for collapsed tool activity, not a selection.
+  if (brand === 'codex' && items.some(item =>
+    item.kind === 'option' && item.isSelected && /^▸\s+(?:\d+ tool calls?\b|Called |Ran )/i.test(item.raw)
+  )) return null;
   if (
     optionCount === 0 &&
     (lines.length > 16 || !INTERACTIVE_HEADER_RE.test(lines[0]?.trim() || ''))

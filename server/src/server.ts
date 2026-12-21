@@ -13,7 +13,8 @@ import { agentNotice, type NoticeState } from './agent-notice.js';
 import { readLocalReport } from './local-report.js';
 import { createUsageReader } from './copilot-usage.js';
 import { switchCodexChat } from './codex-side.js';
-import { answerCodexQuestion } from './codex-question.js';
+import { answerCodexQuestion, focusCodexPrompt } from './codex-question.js';
+import { codexFollowUp } from './codex-follow-up.js';
 import { AuthManager } from './auth.js';
 import { discoverAgentCommands } from './command-catalog.js';
 import { HerdrClient, HerdrRpcError, formatHerdrConnectionError } from './herdr-client.js';
@@ -1189,7 +1190,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     onlyWhenReady = false,
     expectedAgent?: string,
     sideChatId?: string,
-  ): Promise<{ method: 'agent.prompt' | 'pane.send_text' }> {
+  ): Promise<{ method: 'agent.prompt' | 'pane.send_text' | 'pane.send_input' }> {
     if (onlyWhenReady || expectedAgent) {
       // Check again before sending: a failed launch or exited agent can leave a shell here.
       // Never fall back to shell input for a chat addressed to a specific agent.
@@ -1215,6 +1216,40 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           const chat = await readTranscriptForMachine(await resolveMachineEntry(machineId), pane, screen);
           if (!chat?.sideChat || chat.sessionId !== sideChatId) {
             throw new AgentNotReadyError('The side conversation changed.');
+          }
+        }
+        const key = panePollerKey(machineId, paneId);
+        if (pendingCodexActions.has(key)) throw new AgentNotReadyError('Codex is switching inputs. Try again.');
+        if (codexFollowUp(focusedCodexText(screen))) {
+          if (side || onlyWhenReady || text.trimStart().startsWith('/') || !client.sendInput ||
+              !pane.agent_session?.value || !codexPaneAgentName(pane)) {
+            throw new AgentNotReadyError('Codex is waiting for an answer. Check Terminal before sending.');
+          }
+          pendingCodexActions.add(key);
+          try {
+            if (!await focusCodexPrompt(client, paneId)) {
+              throw new AgentNotReadyError('Check the main input in Terminal. Your message was not sent.');
+            }
+            const fresh = await client.getSnapshot();
+            const current = fresh.panes.find(p => (p.pane_id ?? p.id) === paneId);
+            const active = fresh.agents.find(a => a.pane_id === paneId);
+            if (!current || current.exited || current.agent !== 'codex' || !active ||
+                (active.agent ?? active.kind) !== 'codex' || active.launch_pending || active.interactive_ready === false ||
+                codexPaneIdentity(current, 'codex') !== codexPaneIdentity(pane, 'codex')) {
+              throw new AgentNotReadyError('The current conversation changed.');
+            }
+            const finalScreen = await client.readPane(paneId, { source: 'visible', format: 'text', strip_ansi: true });
+            const prompt = codexFollowUp(focusedCodexText(finalScreen));
+            if (isCodexSideScreen(finalScreen) || prompt?.kind !== 'main' || !prompt.empty) {
+              throw new AgentNotReadyError('Check the main input in Terminal. Your message was not sent.');
+            }
+            // Herdr rejects agent.prompt while a question is queued. Use one bracketed
+            // submission only for the verified empty main prompt, never retry on failure.
+            await client.sendInput(paneId, { text, keys: ['Right', 'Enter'] });
+            touchPaneActivity(machineId, paneId, Date.now());
+            return { method: 'pane.send_input' };
+          } finally {
+            pendingCodexActions.delete(key);
           }
         }
       }

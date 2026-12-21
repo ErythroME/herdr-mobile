@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDesktopControls } from '../hooks/useDesktopControls';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import type { ChatMessage, ChatTranscript, ChatSettings, CommandHintItem, PaneInfo, TabInfo, ViewMode } from '../types';
 import { getAgentMeta, KEY_TO_ANSI, type AgentBrand } from '../utils/format';
 import { formatModelEffort, modelPickerCommand } from '../utils/agentSettings';
@@ -741,11 +741,12 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
             true
           );
           if (!track) flashFeedback(label);
-        } catch {
+        } catch (error) {
           updateDraft((d) => ({
             ...d,
             sending: false,
-            sendError: 'Delivery not confirmed. Check the conversation before retrying.',
+            sendError: error instanceof ApiError && error.status === 409
+              ? error.message : 'Delivery not confirmed. Check the conversation before retrying.',
           }), true);
         }
       },

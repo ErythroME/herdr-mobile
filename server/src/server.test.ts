@@ -516,6 +516,46 @@ describe('herdr-web server authentication', () => {
 });
 
 describe('herdr-web REST API with mocked HerdrClient', () => {
+  it('only sends past queued Codex questions to the same empty main input', async () => {
+    const mock = new MockHerdrClient();
+    const id = 'pane-blocked';
+    const pane = mock.snapshot.panes.find(p => p.id === id)!;
+    pane.agent = 'codex';
+    pane.agent_session = { agent: 'codex', value: 'original' };
+    const queue = '• Queued follow-up inputs\n  ? 3 questions\n  shift+← to answer\n› ';
+    const empty = queue + 'Ask Codex to do anything\n  GPT-5 high · ~ · Main';
+    const input = mock.paneContent[id];
+    const sent: string[] = [];
+    mock.sendInput = async (_, args) => { sent.push(args.text!); };
+    const app = createTestAppServer({ port: 0, herdrClient: mock, autoConnectHerdr: false });
+    const { port } = await app.start();
+    const send = (text: string) => fetch('http://127.0.0.1:' + port + '/api/pane/' + id + '/prompt', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, expectedAgent: 'codex' }),
+    });
+    try {
+      input.clean = queue + 'Draft from the computer';
+      assert.equal((await send('new message')).status, 409);
+      input.clean = empty;
+      assert.equal((await send('/model')).status, 409);
+      assert.equal((await send('first message')).status, 200);
+      assert.deepEqual(sent, ['first message']);
+      assert.ok(!mock.calls.some(c => ['sendKeys', 'sendText', 'promptAgent'].includes(c.method)));
+
+      const question = '• Queued follow-up inputs\nDays?\nType your answer\nenter submit   ctrl+] skip   shift+→ main prompt';
+      input.clean = question;
+      mock.sendKeys = async (_, keys) => {
+        assert.deepEqual(keys, ['Shift+Right']);
+        pane.agent_session = { agent: 'codex', value: 'different' };
+        input.clean = empty;
+      };
+      assert.equal((await send('wrong session')).status, 409);
+      assert.deepEqual(sent, ['first message']);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('handles health, snapshot, previews, read, prompt routing, keys, split, tab/workspace/agent ops', async () => {
     const mock = new MockHerdrClient();
     const app = createTestAppServer({

@@ -384,58 +384,46 @@ export function SessionActionSheet({
           <div className="my-1.5 h-px bg-subtle" />
 
           {/* Destructive Action: Close Session in Herdr (2-tap inline confirmation) */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => void handleCloseAction()}
-              className={`flex min-w-0 flex-1 items-center gap-3.5 rounded-2xl border px-3.5 py-3 text-left transition-all active:scale-[0.99] disabled:opacity-50 ${
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleCloseAction()}
+            className={`flex w-full items-center gap-3.5 rounded-2xl border px-3.5 py-3 text-left transition-all active:scale-[0.99] disabled:opacity-50 ${
+              confirmingClose
+                ? 'border-rose-500/50 bg-rose-50 hover:border-rose-400/70'
+                : 'border-rose-500/20 bg-rose-500/[0.07] hover:border-rose-500/35 hover:bg-rose-500/[0.12]'
+            }`}
+          >
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
                 confirmingClose
-                  ? 'border-rose-500/50 bg-rose-50 hover:border-rose-400/70'
-                  : 'border-rose-500/20 bg-rose-500/[0.07] hover:border-rose-500/35 hover:bg-rose-500/[0.12]'
+                  ? 'bg-rose-500/30 text-rose-800'
+                  : 'bg-rose-500/15 text-rose-800'
               }`}
             >
-              <div
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                  confirmingClose
-                    ? 'bg-rose-500/30 text-rose-800'
-                    : 'bg-rose-500/15 text-rose-800'
+              {busyAction === 'close' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : confirmingClose ? (
+                <AlertTriangle className="h-4.5 w-4.5 text-amber-800" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-semibold text-rose-800">
+                {confirmingClose ? 'Tap again to terminate terminal' : 'Close Session in Herdr'}
+              </p>
+              <p
+                className={`mt-0.5 text-[12px] ${
+                  confirmingClose ? 'text-amber-800' : 'text-rose-800'
                 }`}
               >
-                {busyAction === 'close' ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : confirmingClose ? (
-                  <AlertTriangle className="h-4.5 w-4.5 text-amber-800" />
-                ) : (
-                  <Trash2 className="h-4 w-4" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-[14px] font-semibold text-rose-800">
-                  {confirmingClose ? 'Tap again to terminate terminal' : 'Close Session in Herdr'}
-                </p>
-                <p
-                  className={`mt-0.5 text-[12px] ${
-                    confirmingClose ? 'text-amber-800' : 'text-rose-800'
-                  }`}
-                >
-                  {confirmingClose
-                    ? 'This kills the running agent process'
-                    : 'Permanently close this pane'}
-                </p>
-              </div>
-            </button>
-
-            {confirmingClose && !isBusy && (
-              <button
-                type="button"
-                onClick={() => setConfirmingClose(false)}
-                className="flex h-12 shrink-0 items-center justify-center rounded-2xl border border-line bg-subtle px-3 text-xs font-medium text-body transition-colors hover:bg-zinc-100 hover:text-ink"
-              >
-                Cancel
-              </button>
-            )}
-          </div>
+                {confirmingClose
+                  ? 'This kills the running agent process'
+                  : 'Permanently close this pane'}
+              </p>
+            </div>
+          </button>
           {error && (
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-800">
               {error}

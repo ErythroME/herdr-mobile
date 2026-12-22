@@ -2671,13 +2671,42 @@ async function runSuite6(browser) {
     assert.equal(await commandInput.inputValue(), '/goal resume');
     await commandInput.fill('/goal finish this task');
     assert.equal(await commands.count(), 0);
+    await main.getByRole('button', { name: 'Send message' }).click();
+    await waitFor(() => client.calls.some((c) =>
+      c.method === 'promptAgent' && c.args[0] === 'p-codex' && c.args[1] === '/goal finish this task'
+    ), { label: 'Codex received the goal' });
+    const picker = main.getByTestId('interactive-command-panel');
+    await showCodex('› /goal finish this task\n• Checking progress\n▸ 2 tool calls · Waited for terminal\n• Still working');
+    assert.equal(await picker.count(), 0, 'Goal progress appeared as command output');
+    await showCodex(history);
+    assert.equal(await picker.count(), 0, 'Goal card persisted after the command scrolled away');
+    const completedTurn = [
+      '  permissions: YOLO mode',
+      '› 调整通知面板，去掉底部说明',
+      '  关闭会话时也去掉取消按钮',
+      '▸ Worked for 3m 53s • 10:52 PM',
+      '• 已改好：', '  1. 通知面板', '  2. 关闭会话',
+    ];
+    for (const screen of [completedTurn.slice(0, 3), completedTurn, ['› See [details]', '• Done']]) {
+      await showCodex(screen.join('\n'));
+      assert.equal(await picker.count(), 0, 'Codex transcript rendered as selectable options');
+    }
+    const approval = [
+      'Would you like to run the following command?',
+      '› 1. Yes, proceed', '  2. No, and tell Codex what to do differently',
+      'Press enter to confirm or esc to cancel',
+    ].join('\n');
+    await showCodex(approval);
+    assert.equal(await picker.getByTestId('interactive-menu-option').count(), 2);
+    await showCodex(approval + '\n• Finished');
+    assert.equal(await picker.count(), 0, 'A previous approval is not a live picker');
+    await showCodex(codexVisible);
     await commandInput.fill('/resume');
     await main.getByRole('button', { name: 'Send message' }).click();
     await waitFor(() => client.calls.some((c) =>
       c.method === 'promptAgent' && c.args[0] === 'p-codex' && c.args[1] === '/resume'
     ), { label: 'Codex received /resume' });
     await showCodex(CODEX_RESUME_PICKER);
-    const picker = main.getByTestId('interactive-command-panel');
     await picker.getByText('Resume a previous session').waitFor();
 
     // A changed title proves Home rendered a fresh preview snapshot during the picker.

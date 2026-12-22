@@ -7,7 +7,6 @@ import {
   Loader2,
   Send,
   Share,
-  Smartphone,
   X,
 } from 'lucide-react';
 import type { UsePushNotificationsResult } from '../hooks/usePushNotifications';
@@ -304,14 +303,6 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
               )}
             </div>
           )}
-
-          {/* Footer Note */}
-          <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-subtle p-3 text-xs leading-relaxed text-muted">
-            <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
-            <p>
-              Works even when your iPhone is locked (iOS 16.4+ PWA) and across Local &amp; remote SSH machines.
-            </p>
-          </div>
         </div>
       </div>
     </div>

@@ -1092,8 +1092,11 @@ export function App() {
       if (!activePane) throw new Error('Session no longer available');
       const paneKey = `${activeMachineId}:${activePane.pane_id}`;
       const trimmed = text.trim();
-      const sideQuestion = /^\/(?:btw|side)(?:\s|$)/i.test(trimmed);
-      const slashCommand = trimmed.startsWith('/') && !sideQuestion
+      const expected = activePane.agent || launchedAgents[paneKey] || activeChat?.source;
+      // Goal progress belongs to the conversation. Let real dialogs be auto-detected.
+      const inlineCommand = /^\/(?:btw|side)(?:\s|$)/i.test(trimmed) ||
+        (expected === 'codex' && /^\/goal(?:\s|$)/i.test(trimmed));
+      const slashCommand = trimmed.startsWith('/') && !inlineCommand
         ? { command: trimmed.split(/\s+/)[0] || trimmed, sentAt: Date.now(), baselineClean: activeCleanText }
         : null;
       if (slashCommand) {
@@ -1107,7 +1110,6 @@ export function App() {
         });
       }
       try {
-        const expected = activePane.agent || launchedAgents[paneKey] || activeChat?.source;
         await sendPrompt(activePane.pane_id, text, undefined, opts?.onlyWhenReady,
           expected === 'codex' || expected === 'claude' ? expected : undefined,
           activeChat?.sideChat ? activeChat.sessionId : undefined);

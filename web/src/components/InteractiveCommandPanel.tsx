@@ -224,7 +224,20 @@ function splitOptionLabelAndDesc(body: string): { label: string; description?: s
   return { label: normalized };
 }
 
-function parseInteractiveMenuItems(lines: string[]): {
+// Codex uses › for ordinary prompts and ▸ for collapsed turn history. Only a
+// live picker has a selection cursor and navigation keys at the bottom.
+function hasCodexPicker(lines: string[]): boolean {
+  const footer = lines.at(-1) ?? '';
+  if (!/^(?:press\s+)?(?:enter\b|esc\b|↑\/?↓|←\/?→|tab\b|space\b|ctrl\+)/i.test(footer)) return false;
+  if (!isInteractiveHintLine(footer) || /\besc to interrupt\b/i.test(footer)) return false;
+  for (let i = lines.length - 2; i >= 0; i--) {
+    if (/^[▸•]\s/.test(lines[i])) return false;
+    if (/^[›❯]\s+\S/.test(lines[i])) return true;
+  }
+  return false;
+}
+
+function parseInteractiveMenuItems(lines: string[], allowMenu = true): {
   items: InteractivePanelItem[];
   optionCount: number;
   selectedOptionIndex: number;
@@ -232,9 +245,9 @@ function parseInteractiveMenuItems(lines: string[]): {
   supportsSessionOnlyKey: boolean;
   supportsSpaceToggle: boolean;
 } {
-  if (lines.length === 0) {
+  if (lines.length === 0 || !allowMenu) {
     return {
-      items: [],
+      items: lines.map(text => ({ kind: 'text', text })),
       optionCount: 0,
       selectedOptionIndex: -1,
       isInteractive: false,
@@ -814,7 +827,7 @@ export function extractInteractiveCommandPanel(
       isInteractive,
       supportsSessionOnlyKey,
       supportsSpaceToggle,
-    } = parseInteractiveMenuItems(lines);
+    } = parseInteractiveMenuItems(lines, brand !== 'codex' || hasCodexPicker(lines));
     return {
       title: activeSlashCommand.command,
       lines,
@@ -831,7 +844,7 @@ export function extractInteractiveCommandPanel(
   }
 
   const lines = followUp?.lines ?? sliceActivePanelFromRaw(clean, brand, null);
-  if (lines.length === 0) return null;
+  if (lines.length === 0 || (brand === 'codex' && !followUp && !hasCodexPicker(lines))) return null;
   const {
     items,
     optionCount,
@@ -845,10 +858,6 @@ export function extractInteractiveCommandPanel(
   // (❯/›/→/▸/►/●). Only allow cursorless auto-detect for compact standalone dialogs (like
   // OpenCode's boxed "Help   esc/enter") that start with an explicit dialog header.
   if (optionCount > 0 && selectedOptionIndex < 0) return null;
-  // Codex uses a disclosure triangle for collapsed tool activity, not a selection.
-  if (brand === 'codex' && items.some(item =>
-    item.kind === 'option' && item.isSelected && /^▸\s+(?:\d+ tool calls?\b|Called |Ran )/i.test(item.raw)
-  )) return null;
   if (
     optionCount === 0 &&
     (lines.length > 16 || !INTERACTIVE_HEADER_RE.test(lines[0]?.trim() || ''))

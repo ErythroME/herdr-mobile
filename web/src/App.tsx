@@ -898,10 +898,12 @@ export function App() {
   const handleOpenRawTui = useCallback((paneId?: string) => {
     if (paneId) setSelectedPaneId(paneId);
     setMenuOpen(false);
-    setTuiMode(paneId && activeMachineId === 'local' ? 'pane' : 'herdr');
+    if (activeMachineId !== 'local') setTuiMode('herdr');
+    else if (paneId) setTuiMode('pane');
+    else setTuiMode(desktopControls ? 'herdr' : 'shell');
     setViewMode('tui');
     setMobileScreen('session');
-  }, [activeMachineId]);
+  }, [activeMachineId, desktopControls]);
 
   const handleOpenNewModal = useCallback((workspaceId?: string) => {
     setNewModalWorkspaceId(workspaceId ?? null);
@@ -1270,7 +1272,7 @@ export function App() {
           onOpenTunnel={() => setTunnelModalOpen(true)}
           onOpenNewModal={handleOpenNewModal}
           onOpenNotifications={() => setNotificationsModalOpen(true)}
-          onOpenRawTui={activeMachineId === 'local' || ptyAvailable ? handleOpenRawTui : undefined}
+          onOpenRawTui={ptyAvailable ? handleOpenRawTui : undefined}
           onPrefetchPane={handlePrefetchPane}
         />
       </aside>
@@ -1729,6 +1731,7 @@ export function App() {
             activePane ? launchedAgents[`${activeMachineId}:${activePane.pane_id}`] : undefined
           }
           viewMode={viewMode}
+          codexSession={tuiMode === 'pane' && Boolean(tuiPaneId) && activePane?.agent === 'codex'}
           onSendPrompt={handleSendPrompt}
           onSendKeys={handleSendKeys}
           onSendText={handleSendText}

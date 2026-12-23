@@ -1493,7 +1493,7 @@ export function SessionList({
                         className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-medium text-body hover:border-zinc-300 hover:text-ink"
                       >
                         <Terminal className="h-3.5 w-3.5" />
-                        Open full Herdr
+                        {desktopControls || isRemoteMachine ? 'Open full Herdr' : 'Open shell'}
                       </button>
                     )}
                   </>

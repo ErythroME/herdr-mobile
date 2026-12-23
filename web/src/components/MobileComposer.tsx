@@ -133,6 +133,7 @@ interface MobileComposerProps {
   machineId?: string;
   expectedBrand?: AgentBrand;
   viewMode: ViewMode;
+  codexSession: boolean;
   onSendPrompt: (text: string, opts?: { onlyWhenReady?: boolean }) => Promise<void>;
   onSendKeys: (keys: string[]) => Promise<void>;
   onSendText?: (text: string) => Promise<void>;
@@ -355,6 +356,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
       machineId,
       expectedBrand,
       viewMode,
+      codexSession,
       onSendPrompt,
       onSendKeys,
       onSendText,
@@ -1443,7 +1445,9 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                 e.preventDefault();
                 if (tuiComposingRef.current) return;
                 const cmd = tuiCommand;
-                const sent = onSendRawInput(`${cmd}\r`);
+                // Flush Codex's paste buffer before Enter so it submits instead of inserting a newline.
+                const boundary = cmd && codexSession ? KEY_TO_ANSI.Right : '';
+                const sent = onSendRawInput(`${cmd}${boundary}\r`);
                 if (sent) {
                   setTuiCommand('');
                   flashFeedback(cmd.trim() ? 'Sent' : 'Enter');

@@ -10,7 +10,7 @@ Your agents run on your computer. Follow their work and reply from your phone’
 
 - **Sessions** — Check agent status and preview the latest message.
 - **Chat** — Send follow-ups and copy replies as Markdown.
-- **Terminal** — On `main`, open it from the chat header as shown above. In `0.4.10-1`, long-press a local session and select **Open terminal**.
+- **Terminal** — Tap **Terminal** in a local chat to control its pane. Tap **Chat** to return.
 
 ## Quick start
 
@@ -19,7 +19,7 @@ Install **Node.js 20+**, [Herdr TUI](https://herdr.dev/tui/), and your agent CLI
 To keep an existing global install of upstream `herdr-mobile`, [run this fork from source](#run-from-source).
 
 ```sh
-npm install --global --registry=https://registry.npmjs.org https://github.com/ErythroME/herdr-mobile/releases/download/mobile-0.4.10-1/herdr-mobile.tgz
+npm install --global --registry=https://registry.npmjs.org https://github.com/ErythroME/herdr-mobile/releases/download/mobile-0.4.10-2/herdr-mobile.tgz
 herdr-mobile --tunnel
 ```
 

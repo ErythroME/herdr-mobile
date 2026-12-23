@@ -533,7 +533,7 @@ function createFakePaneStreams() {
       },
     };
     streams.push(stream);
-    setTimeout(() => paint(`\x1b[2J\x1b[1;1HSESSION ${opts.paneId} OPEN`), 30);
+    setTimeout(() => paint(`\x1b[2J\x1b[1;1HSESSION ${opts.paneId} OPEN\r\n\ue0b6 user \ue0b0 \uea83 ~ \ue0b0 \uf00c \ue0b4`), 30);
     return stream;
   };
   return { streams, factory };
@@ -3091,6 +3091,7 @@ async function runSuite7(browser) {
     // A shell is accessible by direct link but only joins the mobile list after agent detection.
     await page.getByRole('button', { name: 'Back to sessions' }).click();
     await page.locator('aside').getByText('No active sessions', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Open shell', exact: true }).waitFor();
     client.snapshot.panes[0].agent = 'codex';
     client.snapshot.panes[0].agent_status = 'idle';
     client.snapshot.agents.push({ pane_id: 'p-shell', kind: 'codex', status: 'idle' });
@@ -3108,6 +3109,9 @@ async function runSuite7(browser) {
       async () => (await page.locator('main .xterm-rows').innerText()).includes('SESSION p-shell OPEN'),
       { label: "the session's own terminal on screen" },
     );
+    await page.waitForFunction(() =>
+      [...document.fonts].some(font => font.family.includes('Symbols Nerd Font Mono') && font.status === 'loaded')
+    );
     assert.equal(
       await page.locator('main button', { hasText: /^Session$/ }).getAttribute('aria-pressed'),
       'true',
@@ -3117,23 +3121,29 @@ async function runSuite7(browser) {
       const buttons = [...document.querySelectorAll('main button')].filter((b) =>
         /^(Session|Herdr TUI|Shell)$/.test(b.textContent.trim()) || b.getAttribute('aria-label') === 'Reconnect PTY',
       );
-      return buttons.length === 4 && buttons.every((b) => {
+      return buttons.length === 3 && buttons.every((b) => {
         const r = b.getBoundingClientRect();
         return r.left >= 0 && r.right <= width;
       });
     }, MOBILE_VIEWPORT.width);
-    assert.ok(toolbarFits, 'Session / Herdr TUI / Shell and Reconnect all fit on a 390px phone');
+    assert.ok(toolbarFits, 'Session, Shell and Reconnect fit on a 390px phone');
+    assert.equal(await page.getByRole('button', { name: 'Herdr TUI', exact: true }).count(), 0);
     await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
 
     const toCmdMode = page.locator('button[aria-label="Switch to command line mode"]');
     if (await toCmdMode.isVisible()) await toCmdMode.click();
     const sessionCmd = page.locator('input[placeholder="Run command…"]');
     await sessionCmd.waitFor({ state: 'visible' });
-    await sessionCmd.fill('echo E2E_SESSION_OK');
+    const sendCommand = page.getByRole('button', { name: 'Send command', exact: true });
+    const inputs = panes.streams[0].inputs;
+    const start = inputs.length;
+    await sessionCmd.fill('检查 E2E_SESSION_OK');
+    await sendCommand.click();
+    await waitFor(() => inputs.length > start, { label: 'one tap submits the Codex prompt' });
+    assert.deepEqual(inputs.slice(start), ['检查 E2E_SESSION_OK\x1b[C\r']);
     await sessionCmd.press('Enter');
-    await waitFor(() => panes.streams[0].inputs.join('').includes('echo E2E_SESSION_OK'), {
-      label: 'keys typed on the phone reach the session',
-    });
+    await waitFor(() => inputs.length > start + 1, { label: 'empty command sends plain Enter' });
+    assert.equal(inputs[start + 1], '\r');
 
     // Hiding the page lets the pane go (the computer gets its size back); coming back reopens it.
     const setVisibility = (state) =>
@@ -3157,13 +3167,11 @@ async function runSuite7(browser) {
       label: 'TUI on the session opened it again',
     });
 
-    // The whole Herdr TUI and a shell are one tap away.
-    await page.locator('main button', { hasText: /^Herdr TUI$/ }).click();
-    await waitFor(() => panes.streams[2].closed, { label: 'leaving the session view let the pane go' });
-    assert.equal((await page.locator('main header h2').innerText()).trim(), 'Herdr TUI');
-
     // 4. Shell -> verify real PTY connects & Cmd input sends + clears
     await page.locator('main button', { hasText: /^Shell$/ }).click();
+    await waitFor(() => panes.streams[2].closed, { label: 'switching to Shell releases the session' });
+    assert.equal((await page.locator('main header h2').innerText()).trim(), 'Shell');
+    assert.equal(await page.getByRole('button', { name: 'Herdr TUI', exact: true }).count(), 0);
 
     // Switch back from Live mode to Cmd mode so 'Run command…' input is active
     const toCmdBtn = page.locator('button[aria-label="Switch to command line mode"]');

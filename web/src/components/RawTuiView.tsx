@@ -5,6 +5,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { getWsUrl } from '../api';
+import { useDesktopControls } from '../hooks/useDesktopControls';
 import type { PtyClientMessage, PtyServerMessage } from '../types';
 
 export interface RawTuiHandle {
@@ -41,11 +42,11 @@ const MODE_BUTTONS: { mode: TuiMode; label: string; title: string }[] = [
 ];
 
 export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function RawTuiView(
-  { fontSize, wide, ptyAvailable, machineId, machineLabel, mode, onModeChange, paneId, onMobileTap },
+  { fontSize, wide, ptyAvailable, machineId, machineLabel, mode: cmdMode, onModeChange, paneId, onMobileTap },
   ref
 ) {
+  const desktopControls = useDesktopControls();
   const sessionPaneId = paneId?.trim() || null;
-  const cmdMode: TuiMode = mode === 'pane' && !sessionPaneId ? 'herdr' : mode;
   // A session's own terminal is streamed by herdr itself, so it works without node-pty.
   const canConnect = ptyAvailable || cmdMode === 'pane';
   const [status, setStatus] = useState<PtyStatus>('connecting');
@@ -190,7 +191,7 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
     const term = new Terminal({
       theme: terminalTheme,
       minimumContrastRatio: 4.5,
-      fontFamily: '"JetBrains Mono", "SF Mono", "Cascadia Code", Menlo, Consolas, monospace',
+      fontFamily: '"Symbols Nerd Font Mono", "JetBrains Mono", "SF Mono", "Cascadia Code", Menlo, Consolas, monospace',
       fontSize,
       lineHeight: LINE_HEIGHT,
       cursorBlink: true,
@@ -279,7 +280,7 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
-  const paneSuspended = cmdMode === 'pane' && (!onScreen || pageHidden);
+  const paneSuspended = cmdMode === 'pane' && (!sessionPaneId || !onScreen || pageHidden);
 
   // Manage PTY WebSocket lifecycle — only opens AFTER container has valid measured cols/rows
   useEffect(() => {
@@ -415,13 +416,22 @@ export const RawTuiView = forwardRef<RawTuiHandle, RawTuiViewProps>(function Raw
 
   const wideWidthPx = Math.ceil(WIDE_COLS * fontSize * 0.64) + 24;
 
+  // On phones, use the session directly. Keep an open desktop TUI on resize and
+  // offer it as a fallback when an older Herdr can't stream the session.
+  const modes = MODE_BUTTONS.filter(({ mode }) => {
+    if (mode === 'pane') return Boolean(sessionPaneId);
+    if (!ptyAvailable) return false;
+    return mode === 'shell' || desktopControls || machineId !== 'local' ||
+      cmdMode === 'herdr' || (cmdMode === 'pane' && status === 'error');
+  });
+
   return (
     <div ref={rootRef} className="flex h-full w-full flex-col overflow-hidden bg-canvas">
       {/* Compact PTY Toolbar */}
       <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-line bg-subtle px-2.5 py-1.5 sm:px-3">
         <div className="flex min-w-0 items-center gap-2">
           <div className="inline-flex shrink-0 rounded-lg border border-line bg-white p-0.5 text-[11px]">
-            {MODE_BUTTONS.filter((b) => b.mode !== 'pane' || sessionPaneId).map((b) => (
+            {modes.map((b) => (
               <button
                 key={b.mode}
                 type="button"

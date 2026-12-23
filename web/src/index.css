@@ -2,6 +2,14 @@
 @import "@xterm/xterm/css/xterm.css";
 @import "katex/dist/katex.min.css";
 
+/* Nerd Fonts v3.4.0, Symbols Only Mono. Leave text and emoji to the terminal's normal fonts. */
+@font-face {
+  font-family: "Symbols Nerd Font Mono";
+  src: url("./SymbolsNerdFontMono-Regular.woff2") format("woff2");
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
+  font-display: swap;
+}
+
 @theme {
   --color-canvas: #fafaf8;
   --color-subtle: #f0f2f1;

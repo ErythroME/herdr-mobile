@@ -10,7 +10,7 @@ Your agents run on your computer. Follow their work and reply from your phone’
 
 - **Sessions** — Check agent status and preview the latest message.
 - **Chat** — Send follow-ups and copy replies as Markdown.
-- **Terminal** — Control the current local pane. Tap **Chat** to return.
+- **Terminal** — On `main`, open it from the chat header as shown above. In `0.4.10-1`, long-press a local session and select **Open terminal**.
 
 ## Quick start
 

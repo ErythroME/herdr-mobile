@@ -1,34 +1,45 @@
-# Herdr Mobile — compact edition
+![Herdr Mobile — session list and chat with sample data](docs/mobile-preview.png)
 
-[简体中文](README.zh-CN.md) | [Releases](https://github.com/ErythroME/herdr-mobile/releases)
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> &nbsp; / &nbsp;
+  <a href="https://github.com/ErythroME/herdr-mobile/releases">Releases</a> &nbsp; / &nbsp;
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-Use your existing Herdr TUI sessions from a phone. This fork of [ASLONGAS/herdr-mobile](https://github.com/ASLONGAS/herdr-mobile) starts from upstream v0.4.10 and focuses on reading and replying on small screens.
+Your agents run on your computer. Follow their work and reply from your phone’s browser.
 
-## Install on your computer
+- **Sessions** — Check agent status and preview the latest message.
+- **Chat** — Send follow-ups and copy replies as Markdown.
+- **Terminal** — Control the current local pane. Tap **Chat** to return.
 
-Requires Node.js 20+, [Herdr TUI](https://herdr.dev/tui/), and the agent CLI you want to use. Start Herdr on the machine where your agents run. In another terminal:
+## Quick start
+
+Install **Node.js 20+**, [Herdr TUI](https://herdr.dev/tui/), and your agent CLI on your computer. Start Herdr, then run this in a second terminal:
+
+To keep an existing global install of upstream `herdr-mobile`, [run this fork from source](#run-from-source).
 
 ```sh
 npm install --global --registry=https://registry.npmjs.org https://github.com/ErythroME/herdr-mobile/releases/download/mobile-0.4.10-1/herdr-mobile.tgz
 herdr-mobile --tunnel
 ```
 
-This installs the fork from a GitHub release. The unqualified npm package is upstream. Both use the same command name; use the source setup below if you want to keep an existing global installation.
+1. Sign in to Microsoft Dev Tunnels on your computer.
+2. Scan the QR code with your phone and sign in with the same account.
+3. Open a session. Keep your computer awake and the bridge running.
 
-1. Sign in to Microsoft Dev Tunnels when prompted. Keep the host awake and the bridge running.
-2. Scan the QR code. On your phone, sign in with the same account. On iPhone, open in Safari and use **Share → Add to Home Screen**. On Android, use Chrome’s install option.
-3. For an update, stop the bridge, install the package from the next release, then restart it. The private tunnel address is saved on the host.
+> [!NOTE]
+> Keep the tunnel URL private. It gives authorized users access to your terminals.
 
-Each person runs a separate bridge. Share this repository, not your tunnel: the bridge can control real terminals. Use `herdr-mobile` without `--tunnel` for local access at `http://127.0.0.1:7681`. Use `--session NAME` for a named Herdr session.
+<details>
+<summary><strong>Home screen, local access, and updates</strong></summary>
 
-## What changed
+- **iPhone:** In Safari, tap **Share → Add to Home Screen**.
+- **Android:** Use Chrome’s install option.
+- **Local only:** Run `herdr-mobile` and open `http://127.0.0.1:7681`.
+- **Named session:** Add `--session NAME`. See `herdr-mobile --help` for all options.
+- **Update:** Stop the bridge, install the new release, then restart it. The host saves your private tunnel address.
 
-- A light, single-column phone layout with a compact agent list. Idle sessions remain visible; shells left behind after an agent exits do not. Title colors reflect status and recency.
-- Tap a session to chat. Tool steps collapse while running. Copy a single answer as Markdown. In a local session, tap **Terminal** in the header to control that pane. Tap **Chat** to return.
-- On a phone, tap a local Codex long-answer reader link to open its Markdown in the app. Swipe back to return. The reader must still be running on the host. Other localhost websites are not forwarded.
-- Drafts and uploaded attachment references persist in browser storage. The composer waits for the bridge to confirm delivery. If the active session disappears, the phone returns to the list.
-- New sessions default to Codex CLI. No permission override is included in the release. Expand **More options** to edit CLI arguments for a launch.
-- Desktop retains its sidebar, workspace filters, terminal view and tunnel controls.
+</details>
 
 ## Run from source
 
@@ -40,10 +51,10 @@ npm run build
 npm run start:tunnel
 ```
 
-For personal build defaults, set `VITE_CODEX_ARGS` or `VITE_CLAUDE_ARGS` in the ignored file `web/.env.local` before building. Values are whitespace-separated CLI arguments embedded in the browser bundle. Never put secrets there.
+For default CLI arguments, set `VITE_CODEX_ARGS` or `VITE_CLAUDE_ARGS` in `web/.env.local` before building. Separate arguments with spaces. These values ship in the browser bundle, so keep secrets out.
 
-Run `npm test` and `npm run test:e2e` after building. The browser suite needs Playwright and Chromium or Edge. Run `herdr-mobile --help` for CLI options.
+After building, run `npm test` and `npm run test:e2e`. Browser tests require Playwright and Chromium or Edge.
 
-## Credits
+---
 
-Original bridge and client by [ASLONGAS](https://github.com/ASLONGAS). See the [upstream v0.4.10 guide](https://github.com/ASLONGAS/herdr-mobile/blob/v0.4.10/README.md) for the original project and its screenshots. Distributed under the [MIT license](LICENSE).
+Based on [ASLONGAS/herdr-mobile v0.4.10](https://github.com/ASLONGAS/herdr-mobile/tree/v0.4.10) · [MIT license](LICENSE)

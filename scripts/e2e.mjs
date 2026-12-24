@@ -405,7 +405,9 @@ function writeClaudeSession(claudeProjectsDir, cwd, sessionId, lines) {
 
 async function startIsolatedServer(
   tmpDir,
-  { herdrClient, machines, transcriptReaderOptions, agentStartDelayMs = 5, token, paneStreamFactory },
+  { herdrClient, machines, transcriptReaderOptions, agentStartDelayMs = 5, token, paneStreamFactory,
+    workMapProvider = async () => { throw new Error('No test work map'); },
+    teachingProvider = async () => ({ questions: [] }) },
 ) {
   clearTranscriptCaches();
   const pushConfigPath = path.join(tmpDir, 'push.json');
@@ -435,6 +437,8 @@ async function startIsolatedServer(
     agentStartDelayMs,
     transcriptReaderOptions,
     paneStreamFactory,
+    teachingProvider,
+    workMapProvider,
   });
 
   const { host, port } = await app.start();
@@ -685,22 +689,22 @@ async function runSuite1(browser) {
     const page = await ctx.newPage();
     await page.goto(srv.baseUrl, { waitUntil: 'networkidle' });
 
-    // Wait for true Recent ranking: api-gateway (#1), checkout-ui (#2), legacy-cache (#3)
+    // Mobile keeps workspace order and sorts by recent activity within each group.
     await waitFor(
       async () => {
         const titles = await getCardTitles(page);
         return (
           titles.length === 3 &&
           titles[0] === 'api-gateway' &&
-          titles[1] === 'checkout-ui' &&
-          titles[2] === 'legacy-cache'
+          titles[1] === 'legacy-cache' &&
+          titles[2] === 'checkout-ui'
         );
       },
-      { label: 'Recent ranking order [api-gateway, checkout-ui, legacy-cache]' },
+      { label: 'Backend sessions by recency, then Web App' },
     );
 
     // Verify legacy-cache displays '3d ago' and was NOT floated by cost-state mtime
-    const oldCardText = await page.locator('aside [role="button"]').nth(2).textContent();
+    const oldCardText = await page.locator('aside [role="button"]', { hasText: 'legacy-cache' }).textContent();
     assert.ok(
       oldCardText && oldCardText.includes('3d ago'),
       `Expected legacy-cache card to show "3d ago", got: ${oldCardText}`,
@@ -712,6 +716,8 @@ async function runSuite1(browser) {
     for (const control of [workspaces, statuses, tunnel]) assert.equal(await control.count(), 0);
 
     await page.setViewportSize(DESKTOP_VIEWPORT);
+    await workspaces.waitFor();
+    assert.deepEqual(await getCardTitles(page), ['api-gateway', 'checkout-ui', 'legacy-cache']);
     await workspaces.getByRole('tab', { name: /Web App/ }).click();
     await waitFor(
       async () => {
@@ -743,7 +749,13 @@ async function runSuite1(browser) {
     await waitFor(async () => (await getCardTitles(page)).length === 3, {
       label: 'mobile restores all non-archived sessions',
     });
-    assert.equal(await page.locator('aside section h2').count(), 0);
+    assert.deepEqual(await page.locator('aside section h2').allTextContents(), ['Backend', 'Web App']);
+    const backend = page.locator('aside button[aria-expanded]', { hasText: 'Backend' });
+    await backend.click();
+    await page.reload({ waitUntil: 'networkidle' });
+    await backend.waitFor();
+    assert.equal(await backend.getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(await getCardTitles(page), ['checkout-ui']);
 
     // Search replaces the mobile toolbar without shifting the list.
     const firstTitle = page.locator('aside h3').first();
@@ -761,15 +773,17 @@ async function runSuite1(browser) {
       },
       { label: 'search filters to legacy-cache' },
     );
+    assert.equal(await page.locator('aside section h2').count(), 0);
+    await page.locator('aside .session-row').getByText('Backend', { exact: true }).waitFor();
     await page.locator('button[aria-label="Clear search"]').click();
-    await waitFor(async () => (await getCardTitles(page)).length === 3, {
-      label: 'clearing search restores 3 cards',
-    });
+    await backend.waitFor();
+    assert.deepEqual(await getCardTitles(page), ['checkout-ui']);
 
     assert.ok(await searchInput.evaluate(el => document.activeElement === el));
     await page.getByRole('button', { name: 'Cancel search' }).click();
     assert.ok(await page.locator('aside h1').isVisible());
     assert.equal(await searchInput.count(), 0);
+    await backend.click();
 
     // The terminal stays open and still has a title and history after the agent exits.
     const previousAgents = client.snapshot.agents;
@@ -1278,6 +1292,22 @@ async function runSuite3(browser) {
     });
 
     const page = await ctx.newPage();
+    // The first socket remains open but stops delivering snapshots after Launch.
+    let stalled = false;
+    let connections = 0;
+    let resubscribed = false;
+    await page.routeWebSocket('**/ws/herdr*', (ws) => {
+      const first = ++connections === 1;
+      const server = ws.connectToServer();
+      server.onMessage((data) => {
+        if (!first || !stalled) ws.send(data);
+      });
+      ws.onMessage((data) => {
+        const message = JSON.parse(data);
+        if (!first && message.type === 'subscribe_pane' && message.paneId === 'p-new') resubscribed = true;
+        server.send(data);
+      });
+    });
     await page.goto(srv.baseUrl, { waitUntil: 'networkidle' });
 
     // Open New Session modal
@@ -1385,8 +1415,14 @@ async function runSuite3(browser) {
     await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
     await modal.getByRole('button', { name: 'Close sheet' }).click();
     await page.locator('aside header button[aria-label="New Session"]').click();
+    stalled = true;
+    let reads = 0;
+    await page.route('**/api/snapshot*', (route) => {
+      if (++reads === 1) return route.fulfill({ json: { snapshot: client.snapshot, previews: {} } });
+      return route.continue();
+    });
     await page.route('**/api/session/create', (route) =>
-      route.fulfill({ json: { ok: true } })
+      route.fulfill({ json: { ok: true, paneId: 'p-new', agentStarted: true } })
     );
     const [request] = await Promise.all([
       page.waitForRequest('**/api/session/create'),
@@ -1399,6 +1435,25 @@ async function runSuite3(browser) {
     assert.equal(payload.cwd, cwdAlpha);
     assert.equal(payload.workspaceId, 'ws-1');
     assert.equal(payload.label, undefined);
+    await modal.waitFor({ state: 'hidden' });
+    const input = page.locator('main textarea');
+    await input.fill('Keep this draft');
+    const send = page.getByRole('button', { name: 'Send message', exact: true });
+    assert.ok(await send.isDisabled());
+    assert.doesNotMatch(await page.locator('main header h2').innerText(), /Herdr TUI/);
+    await waitFor(() => reads > 0, { label: 'check pending pane independently of the open socket' });
+    client.snapshot.panes.push({
+      ...snapshot.panes[0], pane_id: 'p-new', terminal_id: 'term-new', agent: 'codex',
+    });
+    client.snapshot.agents.push({ pane_id: 'p-new', kind: 'codex', status: 'idle' });
+    client.emit('event', { type: 'snapshot_refresh' });
+    await waitFor(() => send.isEnabled(), { label: 'new Codex pane connected' });
+    await waitFor(() => resubscribed, { label: 'live output resubscribed to the new pane' });
+    assert.equal(await input.inputValue(), 'Keep this draft');
+    assert.ok(await input.evaluate((el) => document.activeElement === el));
+    await page.route('**/api/pane/p-new/prompt*', route => route.fulfill({ json: { ok: true } }));
+    const [sent] = await Promise.all([page.waitForRequest('**/api/pane/p-new/prompt*'), send.click()]);
+    assert.equal(sent.postDataJSON().text, 'Keep this draft');
     ctx.assertNoErrors();
   } finally {
     if (ctx) await ctx.context.close().catch(() => {});
@@ -1968,6 +2023,12 @@ async function runSuite6(browser) {
 
     const cwdClaude = ensureDir(path.join(tmpDir, 'repos', 'claude-repo'));
     const cwdCodex = ensureDir(path.join(tmpDir, 'repos', 'codex-repo'));
+    for (const cwd of [cwdClaude, cwdCodex]) {
+      const claudeDir = ensureDir(path.join(cwd, '.claude', 'commands'));
+      const codexDir = ensureDir(path.join(cwd, '.agents', 'skills', 'check-build'));
+      fs.writeFileSync(path.join(claudeDir, 'check-pr.md'), 'Check the pull request');
+      fs.writeFileSync(path.join(codexDir, 'SKILL.md'), '---\nname: check-build\ndescription: Check the build\n---\n');
+    }
     const cwdCopilot = ensureDir(path.join(tmpDir, 'repos', 'copilot-repo'));
 
     const nowIso = new Date().toISOString();
@@ -2386,8 +2447,29 @@ async function runSuite6(browser) {
         db.close();
       }
     }
+    const teachingCalls = [];
+    const lessons = ['Which check comes first?', 'Which result should we keep?'].map((question, i) => ({
+      id: String(i + 1).repeat(24), revision: 1, today: true, state: 'open', topic: 'Release checks',
+      situation: 'A preview is ready.', question, options: ['Check logs', 'Inspect preview', 'Wait'],
+    }));
+    const prediction = 'Prioritize logs before preview';
+    const teachingProvider = async (submission) => {
+      teachingCalls.push(submission);
+      if (submission) {
+        const lesson = lessons.find(row => row.id === submission.id);
+        lesson.revision++;
+        lesson.state = { answer: 'answered', skip: 'skipped', withdraw: 'withdrawn' }[submission.action];
+      }
+      return { questions: lessons.map(lesson => {
+        if (lesson.state !== 'answered') return lesson;
+        const answer = teachingCalls.findLast(call => call?.id === lesson.id);
+        return { ...lesson, prediction, choice: lesson.options[answer.option], reason: answer.reason,
+          at: Math.floor(Date.now() / 1000) };
+      }) };
+    };
     const srv = await startIsolatedServer(tmpDir, {
       herdrClient: client,
+      teachingProvider,
       transcriptReaderOptions: {
         claudeProjectsDir,
         codexSessionsDir,
@@ -2412,6 +2494,15 @@ async function runSuite6(browser) {
     await main.locator('.md-content strong', { hasText: 'Claude' }).waitFor({ state: 'visible' });
     assert.equal(await main.locator('span', { hasText: /^Claude$/ }).count(), 0, 'No repeated assistant labels');
     assert.ok((await main.textContent())?.includes('Structured Claude transcript verified.'));
+    const input = main.locator('textarea');
+    const suggestions = main.getByRole('listbox', { name: 'Command suggestions' });
+    await input.fill('/');
+    await suggestions.getByText('/check-pr', { exact: true }).waitFor();
+    assert.equal(await suggestions.getByText('/check-build', { exact: true }).count(), 0);
+    assert.equal(await suggestions.getByRole('button', { name: '$ Skills' }).count(), 0);
+    await input.fill('$check');
+    await suggestions.waitFor({ state: 'hidden' });
+    await input.fill('');
     // An answered question shows its options, but a tap must not send one as a new prompt.
     const askCard = main.getByTestId('structured-question-card').filter({ hasText: 'Which check first?' });
     await askCard.waitFor({ state: 'visible' });
@@ -2600,6 +2691,11 @@ async function runSuite6(browser) {
     const commands = main.getByRole('listbox', { name: 'Command suggestions' });
     await commandInput.fill('/');
     await commands.getByText('/subagents', { exact: true }).waitFor({ state: 'attached' });
+    assert.equal(await commands.getByText('/check-pr', { exact: true }).count(), 0);
+    assert.equal(await commands.getByText('/check-build', { exact: true }).count(), 0);
+    await commandInput.fill('$check');
+    await commands.getByText('$check-build', { exact: true }).click();
+    assert.equal(await commandInput.inputValue(), '$check-build ');
     await commandInput.fill('/bt');
     await commands.getByText('/btw', { exact: true }).click();
     assert.equal(await commandInput.inputValue(), '/btw ');
@@ -2925,6 +3021,60 @@ async function runSuite6(browser) {
         reader.closeAllConnections();
       }
 
+      // Teaching runs through the pane bridge, never through a browser connection to a real local service.
+      const teachingHref = 'http://127.0.0.1:8789/review#teaching';
+      await ctx.context.route('http://127.0.0.1:8789/**', route => route.abort());
+      fs.appendFileSync(codexFile, JSON.stringify({
+        timestamp: new Date().toISOString(), type: 'response_item',
+        payload: { type: 'message', id: 'answer-teaching', role: 'assistant',
+          content: [{ type: 'output_text', text: '[Review decisions](' + teachingHref + ')' }] },
+      }) + '\n');
+      const review = main2.getByRole('link', { name: 'Review decisions', exact: true });
+      await review.waitFor({ timeout: 5000 });
+      const requestTeaching = (sessionId, href) => fetch(srv.baseUrl + '/api/pane/p-codex/teaching', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, messageId: 'answer-teaching', href }),
+      });
+      assert.equal((await requestTeaching('another-session', teachingHref)).status, 404);
+      assert.equal((await requestTeaching('codex-s6', teachingHref + '#teaching')).status, 404);
+      assert.deepEqual(teachingCalls, []);
+
+      await review.click();
+      const teaching = page2.getByRole('dialog', { name: 'Review decisions' });
+      const action = name => teaching.getByRole('button', { name, exact: true });
+      await teaching.getByText(lessons[0].question).waitFor({ timeout: 5000 });
+      assert.equal(await teaching.getByText('原判断').count(), 0);
+      assert.ok(!(await teaching.innerText()).includes(prediction));
+      await teaching.getByRole('radio', { name: 'Inspect preview' }).click();
+      const reason = 'The logs are already clean';
+      await teaching.getByRole('textbox', { name: '你的想法或例外情况' }).fill(reason);
+      await action('提交').click();
+      await teaching.getByText(prediction).waitFor({ timeout: 5000 });
+      const comparison = await teaching.innerText();
+      assert.match(comparison, /你的回答/);
+      assert.match(comparison, /Inspect preview/);
+      assert.match(comparison, /原判断/);
+      await assertNoHorizontalOverflow(page2, MOBILE_VIEWPORT.width);
+      await action('下一题').click();
+      await teaching.getByText(lessons[1].question).waitFor();
+      await action('跳过').click();
+      await teaching.getByText('今天没有待答的题目。').waitFor();
+      const recent = teaching.locator('summary', { hasText: '最近的回答' });
+      await recent.click();
+      await action('撤回回答').click();
+      await recent.waitFor({ state: 'hidden' });
+      const submissions = teachingCalls.filter(Boolean);
+      assert.deepEqual(submissions.map(({ id, revision, action, option, reason }) =>
+        [id, revision, action, option, reason]), [
+        [lessons[0].id, 1, 'answer', 1, reason],
+        [lessons[1].id, 1, 'skip', null, ''],
+        [lessons[0].id, 2, 'withdraw', null, ''],
+      ]);
+      assert.ok(submissions.every(({ seconds }) => Number.isInteger(seconds) && seconds >= 0 && seconds <= 300));
+      await action('Back to conversation').click();
+      await teaching.waitFor({ state: 'hidden' });
+      assert.equal(await input.inputValue(), 'next unsent edit');
+
       // Pressing on a session card starts fetching its transcript before the tap lands.
       await main2.getByRole('button', { name: 'Back to sessions' }).click();
       const claudeCard2 = page2.locator('aside [role="button"]', { hasText: 'Claude Task' });
@@ -3002,9 +3152,24 @@ async function runSuite7(browser) {
       { enableSendInput: true },
     );
 
+    const mapChanges = [];
+    const workMapProvider = async change => {
+      if (change) {
+        mapChanges.push(change);
+        return { id: change.id, message: '已调整优先级。' };
+      }
+      const item = {
+        id: 'goal', version: 'v1', title: 'Check release readiness', group: 'Release',
+        priority: mapChanges.length ? 'high' : 'normal', actor: 'Team', state: 'Open', reason: 'New',
+        acceptance: 'Confirm in target environment', evidence: 'Preview ready', next_step: 'Verify sample',
+        updated: 100, links: [], goals: [], can_undo: !!mapChanges.length,
+      };
+      return { slot: '14:00', focus: '看变化', check: [item.id], groups: [{ name: item.group, frequency: '每天三次', items: [item] }] };
+    };
     const panes = createFakePaneStreams();
     const srv = await startIsolatedServer(tmpDir, {
       herdrClient: client,
+      workMapProvider,
       paneStreamFactory: panes.factory,
     });
     app = srv.app;
@@ -3192,12 +3357,101 @@ async function runSuite7(browser) {
     });
 
     await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
+    await page.close();
+    await checkLegacyTeachingPane(await ctx.newPage(), client, srv.baseUrl, cwdShell, mapChanges);
     ctx.assertNoErrors();
   } finally {
     if (ctx) await ctx.context.close().catch(() => {});
     if (app) await app.close().catch(() => {});
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+}
+
+async function checkLegacyTeachingPane(page, client, baseUrl, cwd, mapChanges) {
+  // Only the live form belongs in the mobile list. A shell can retain the same tab title after exit.
+  const workspace_id = 'ws-teaching';
+  client.snapshot.workspaces.push({ workspace_id, number: 2, label: 'WorkAgent', pane_count: 2, tab_count: 2 });
+  for (const [index, pane_id] of ['p-teaching', 'p-exited'].entries()) {
+    const tab_id = 'tab-' + pane_id;
+    client.snapshot.tabs.push({ workspace_id, tab_id, number: index + 1, label: '教学反馈', pane_count: 1 });
+    client.snapshot.panes.push({ workspace_id, tab_id, pane_id, terminal_id: 'term-' + pane_id, cwd });
+  }
+  const question = {
+    id: 'a'.repeat(24), revision: 1, today: true, state: 'open', topic: 'Release checks',
+    situation: 'A preview is ready.', question: 'Which check comes first?',
+    options: ['Check logs', 'Inspect preview', 'Wait'],
+  };
+  const revision = '0011223344556677';
+  const screen = (revision, item) => {
+    const clean = 'WA-TEACH/1 ' + JSON.stringify({ revision, questions: [item], position: 1, total: 1 }) + '\n教学反馈 >';
+    return { ansi: clean, clean };
+  };
+  client.paneContent['p-teaching'] = screen(revision, question);
+  client.paneContent['p-exited'] = { ansi: 'PS > ', clean: 'PS > ' };
+  client.emit('event', { type: 'snapshot_refresh' });
+  await page.route('**/api/health', async route => {
+    const response = await route.fetch();
+    const health = await response.json();
+    delete health.teachingForms;
+    await route.fulfill({ response, json: health });
+  });
+  const writes = () => client.calls.filter(c => ['p-teaching', 'p-exited'].includes(c.args[0]) &&
+    ['sendInput', 'sendText', 'sendKeys', 'promptAgent'].includes(c.method));
+  await page.goto(baseUrl, { waitUntil: 'networkidle' });
+  const mapUrl = baseUrl + '/api/work-map';
+  assert.equal((await fetch(mapUrl)).status, 403);
+  const mapHeaders = { 'X-Herdr-Work-Map': '1', 'Content-Type': 'application/json' };
+  assert.equal((await fetch(mapUrl + '?machine=remote', { headers: mapHeaders })).status, 403);
+  assert.equal((await fetch(mapUrl, { method: 'POST', headers: mapHeaders, body: '{"action":"dispatch"}' })).status, 400);
+  await page.getByRole('button', { name: '核对工作', exact: true }).click();
+  const map = page.getByRole('dialog', { name: '工作核对' });
+  await map.getByText('Check release readiness').waitFor();
+  await map.getByText('工作全貌', { exact: true }).click();
+  await map.getByText('调整', { exact: true }).click();
+  await map.getByLabel('这次调整属于').selectOption('decide');
+  await map.getByLabel('优先级').selectOption('high');
+  await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
+  assert.deepEqual(mapChanges, []);
+  await map.getByText('保存调整', { exact: true }).click();
+  await map.getByText('已调整优先级。').waitFor();
+  assert.deepEqual(mapChanges, [{ id: 'goal', version: 'v1', note: '', action: 'decide', priority: 'high' }]);
+  await map.getByRole('button', { name: '返回', exact: true }).click();
+  assert.deepEqual(writes(), []);
+  const card = page.locator('aside [role="button"] h3', { hasText: /^教学反馈$/ });
+  await card.click({ timeout: 5000 });
+  const main = page.locator('main');
+  await main.getByText(question.question, { exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(await main.getByRole('radio').count(), 3);
+  for (const name of question.options) assert.ok(await main.getByRole('radio', { name, exact: true }).isVisible());
+  assert.equal(await main.getByPlaceholder(/Run command|Live keys/).count(), 0);
+  assert.equal(await main.getByRole('button', { name: /terminal/i }).count(), 0);
+  assert.doesNotMatch(await main.innerText(), /WA-TEACH\/1|教学反馈 >|原判断/);
+  await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
+  await main.getByRole('radio', { name: question.options[1] }).click();
+  const reason = '检查预览\n日志已通过';
+  await main.getByRole('textbox', { name: '你的想法或例外情况' }).fill(reason);
+  assert.deepEqual(writes(), []);
+  await main.getByRole('button', { name: '提交', exact: true }).click();
+  await waitFor(() => writes().length > 0, { label: 'explicit teaching submission' });
+  const [write] = writes();
+  assert.equal(write.method, 'sendInput');
+  assert.equal(write.args[0], 'p-teaching');
+  const { text, keys } = write.args[1];
+  assert.deepEqual(keys, ['enter']);
+  assert.match(text, /^#WA1:[A-Za-z0-9_-]+$/);
+  const payload = JSON.parse(Buffer.from(text.slice(5), 'base64url').toString('utf8'));
+  const { seconds } = payload.submission;
+  assert.ok(Number.isInteger(seconds) && seconds >= 0 && seconds <= 300);
+  assert.deepEqual(payload, { revision, submission: {
+    id: question.id, revision: 1, action: 'answer', option: 1, reason, seconds,
+  } });
+  const prediction = 'Prioritize logs before preview';
+  client.paneContent['p-teaching'] = screen('0011223344556678', {
+    ...question, revision: 2, state: 'answered', choice: question.options[1], reason, prediction,
+    at: Math.floor(Date.now() / 1000),
+  });
+  await main.getByText(prediction, { exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(writes().length, 1);
 }
 
 // ---------------------------------------------------------------------------

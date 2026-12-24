@@ -19,7 +19,7 @@ Install **Node.js 20+**, [Herdr TUI](https://herdr.dev/tui/), and your agent CLI
 To keep an existing global install of upstream `herdr-mobile`, [run this fork from source](#run-from-source).
 
 ```sh
-npm install --global --registry=https://registry.npmjs.org https://github.com/ErythroME/herdr-mobile/releases/download/mobile-0.4.10-2/herdr-mobile.tgz
+npm install --global --registry=https://registry.npmjs.org https://github.com/ErythroME/herdr-mobile/releases/download/mobile-0.4.10-3/herdr-mobile.tgz
 herdr-mobile --tunnel
 ```
 

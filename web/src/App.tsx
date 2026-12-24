@@ -58,6 +58,8 @@ function paneSessionRef(pane: PaneInfo): string {
 }
 import { SessionList } from './components/SessionList';
 import { CleanReaderView, type ActiveSlashCommand } from './components/CleanReaderView';
+import { TeachingReview } from './components/TeachingReview';
+import { findTeachingPane } from './teachingPane';
 import type { RawTuiHandle, TuiMode } from './components/RawTuiView';
 import { MobileComposer, type MobileComposerHandle } from './components/MobileComposer';
 import { TunnelModal } from './components/TunnelModal';
@@ -145,11 +147,48 @@ function formatTranscriptForCopy(chat: ChatTranscript | null | undefined, cleanT
   return cleanText;
 }
 
+function OpeningSession({ paneId, recover }: {
+  paneId: string;
+  recover: (paneId: string, signal: AbortSignal) => Promise<boolean>;
+}) {
+  const [retry, setRetry] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number;
+    let attempts = 0;
+    const check = async () => {
+      const timeout = window.setTimeout(() => controller.abort(), 8000);
+      const found = await recover(paneId, controller.signal).catch(() => false);
+      window.clearTimeout(timeout);
+      if (found) return;
+      if (controller.signal.aborted || ++attempts >= 5) setFailed(true);
+      else timer = window.setTimeout(check, 500 * 2 ** attempts);
+    };
+    timer = window.setTimeout(check, retry ? 0 : 500);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [paneId, recover, retry]);
+  return (
+    <div className="flex h-full items-center justify-center">
+      {failed ? (
+        <button type="button" className="p-3 text-sm text-accent" onClick={() => {
+          setFailed(false);
+          setRetry(n => n + 1);
+        }}>Retry connection</button>
+      ) : <span role="status" className="text-sm text-muted">Connecting to session…</span>}
+    </div>
+  );
+}
+
 export function App() {
   useVisualViewport();
 
   const [authRequired, setAuthRequired] = useState(false);
   const [healthChecked, setHealthChecked] = useState(false);
+  const [teachingForms, setTeachingForms] = useState(false);
   const [ptyAvailable, setPtyAvailable] = useState(true);
 
   const initialDeepLinkPane = useMemo(() => {
@@ -159,6 +198,7 @@ export function App() {
   }, []);
 
   const [selectedPaneId, setSelectedPaneId] = useState<string | null>(initialDeepLinkPane);
+  const [newSession, setNewSession] = useState<{ machine: string; pane: string } | null>(null);
   const [mobileScreen, setMobileScreen] = useState<'list' | 'session'>(
     initialDeepLinkPane ? 'session' : 'list'
   );
@@ -255,6 +295,7 @@ export function App() {
   const checkHealth = useCallback(async () => {
     try {
       const h = await api.health();
+      setTeachingForms(h.teachingForms === true);
       setPtyAvailable(Boolean(h.ptyAvailable));
       setAuthRequired(Boolean(h.authRequired));
     } catch {
@@ -341,6 +382,7 @@ export function App() {
     selectMachine,
     subscribePane,
     refreshSnapshot,
+    recoverPane,
     sendKeys,
     sendText,
     sendPrompt,
@@ -477,7 +519,8 @@ export function App() {
     if (
       selectedPaneId &&
       pendingPaneRef.current?.paneId === selectedPaneId &&
-      Date.now() < pendingPaneRef.current.expiresAt
+      (Date.now() < pendingPaneRef.current.expiresAt ||
+        (inSession && newSession?.machine === activeMachineId && newSession.pane === selectedPaneId))
     ) {
       return;
     }
@@ -493,7 +536,13 @@ export function App() {
       panes.find((p) => p.focused) ??
       panes[0];
     setSelectedPaneId(preferred?.pane_id ?? null);
-  }, [snapshot, selectedPaneId, desktopControls, mobileScreen, activeMachineId, showToast]);
+  }, [snapshot, selectedPaneId, desktopControls, mobileScreen, activeMachineId, newSession, showToast]);
+
+  // Only expose a live teaching prompt, never the shell left after it exits.
+  const teachingPane = useMemo(() => {
+    if (activeMachineId !== 'local' || !snapshot) return;
+    return findTeachingPane(snapshot, previews);
+  }, [activeMachineId, snapshot, previews]);
 
   // An agent can exit while its shell, tab label and transcript remain.
   // Only filter discovery: a newly launched pane can open before detection.
@@ -502,10 +551,11 @@ export function App() {
     const agents = new Map(snapshot.agents.map((agent) => [agent.pane_id, agent]));
     const panes = snapshot.panes.filter((pane) => {
       const agent = agents.get(pane.pane_id);
+      if (pane === teachingPane && !agent) return true;
       return agent && !agent.launch_pending && (!agent.terminal_id || !pane.terminal_id || agent.terminal_id === pane.terminal_id);
     });
     return { ...snapshot, panes };
-  }, [desktopControls, snapshot]);
+  }, [desktopControls, snapshot, teachingPane]);
 
   const activePane = useMemo(() => {
     if (!selectedPaneId || !snapshot) return null;
@@ -513,6 +563,16 @@ export function App() {
   }, [selectedPaneId, snapshot]);
 
   const activeTab = activePane ? tabsById.get(activePane.tab_id) : undefined;
+  const teachingView = activeMachineId === 'local' && activePane && !activePane.agent &&
+    !activePane.agent_session && activeTab?.label === '教学反馈' && activeTab.pane_count === 1 &&
+    snapshot?.workspaces.some(w => w.workspace_id === activePane.workspace_id && w.label === 'WorkAgent') &&
+    (activePane === teachingPane || paneOutputs[activePane.pane_id]?.clean?.includes('WA-TEACH/1 '));
+  const openingPaneId = newSession && newSession.machine === activeMachineId &&
+    newSession.pane === selectedPaneId && mobileScreen === 'session' && viewMode === 'clean'
+    ? newSession.pane : undefined;
+  useEffect(() => {
+    if (!openingPaneId) setNewSession(null);
+  }, [openingPaneId]);
   const activeOutput = activePane ? paneOutputs[activePane.pane_id] : undefined;
   const activeChat = activeOutput?.chat ?? null;
   const codexQueued = activePane?.agent_status === 'working' &&
@@ -1097,7 +1157,7 @@ export function App() {
       const expected = activePane.agent || launchedAgents[paneKey] || activeChat?.source;
       // Goal progress belongs to the conversation. Let real dialogs be auto-detected.
       const inlineCommand = /^\/(?:btw|side)(?:\s|$)/i.test(trimmed) ||
-        (expected === 'codex' && /^\/goal(?:\s|$)/i.test(trimmed));
+        ((expected === 'codex' || expected === 'claude') && /^\/goal(?:\s|$)/i.test(trimmed));
       const slashCommand = trimmed.startsWith('/') && !inlineCommand
         ? { command: trimmed.split(/\s+/)[0] || trimmed, sentAt: Date.now(), baselineClean: activeCleanText }
         : null;
@@ -1230,7 +1290,7 @@ export function App() {
     );
   }
 
-  const activeTitle = activePane ? getPaneTitle(activePane, activeTab) : 'Herdr TUI';
+  const activeTitle = activePane ? getPaneTitle(activePane, activeTab) : 'Connecting to session…';
   const activeStatus = activePane ? getStatusMeta(activePane.agent_status) : null;
   const activeFolder = activePane ? basenamePath(activePane.cwd) : '';
   // herdr can show one pane on its own only on this computer.
@@ -1287,7 +1347,7 @@ export function App() {
         {/* Compact 44px Native iOS Frosted Header (overlays Chat so prose scrolls seamlessly beneath status bar) */}
         <header
           className={`ios-glass-header pt-safe z-30 border-b border-line px-2 sm:px-3.5 ${
-            viewMode === 'clean' && activePane
+            viewMode === 'clean' && activePane && !teachingView
               ? 'absolute inset-x-0 top-0'
               : 'relative shrink-0'
           }`}
@@ -1369,7 +1429,7 @@ export function App() {
                   Side chat
                 </button>
               )}
-              {!desktopControls && tuiPaneId ? (
+              {teachingView ? null : !desktopControls && tuiPaneId ? (
                 <button
                   type="button"
                   aria-label={viewMode === 'tui' ? 'Back to chat' : 'Open terminal'}
@@ -1611,7 +1671,13 @@ export function App() {
 
         {/* Active View Content */}
         <div className="relative min-h-0 flex-1 overflow-hidden">
-          {viewMode === 'tui' ? (
+          {teachingView && activePane ? (
+            <div className="h-full overflow-y-auto overscroll-contain">
+              <article className="mx-auto max-w-3xl px-4 pt-5 pb-[calc(var(--safe-bottom,0px)+2rem)]">
+                <TeachingReview key={activePane.terminal_id} pane={activePane} />
+              </article>
+            </div>
+          ) : viewMode === 'tui' ? (
             <Suspense
               fallback={
                 <div className="flex h-full w-full flex-1 items-center justify-center bg-canvas text-xs text-muted">
@@ -1639,7 +1705,10 @@ export function App() {
                 clean={activeCleanText}
                 onCopyResponse={(text) => void copyText(text, 'Response copied')}
                 chat={displayedChat}
+                connected={socketState === 'connected' && herdrConnected}
                 localMachine={activeMachineId === 'local'}
+                onOpenTeachingPane={!teachingForms && teachingPane
+                  ? () => handleSelectPane(teachingPane.pane_id) : undefined}
                 queued={codexQueued}
                 chatIsCached={!activeChat && Boolean(cachedChat)}
                 onReadPaneText={handleReadActivePaneText}
@@ -1689,6 +1758,8 @@ export function App() {
                 />
               </Suspense>
             )
+          ) : openingPaneId ? (
+            <OpeningSession key={openingPaneId} paneId={openingPaneId} recover={recoverPane} />
           ) : selectedPaneId || !desktopControls ? null : (
             <div className="flex h-full flex-col items-center justify-center px-6 text-center">
               <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-white text-muted">
@@ -1721,10 +1792,11 @@ export function App() {
         </div>
 
         {/* Bottom Composer & Quick Controls */}
-        <MobileComposer
+        {!teachingView && <MobileComposer
           ref={composerRef}
           pane={activePane}
           panes={snapshot?.panes}
+          openingPaneId={openingPaneId}
           tab={activeTab}
           machineId={activeMachineId}
           expectedBrand={
@@ -1740,7 +1812,7 @@ export function App() {
           codexQueued={codexQueued}
           agentSettings={displayedChat?.settings ?? null}
           agentSettingsCached={!activeChat && Boolean(cachedChat)}
-        />
+        />}
       </main>
 
       {/* Modals */}
@@ -1776,6 +1848,7 @@ export function App() {
               const key = `${activeMachineId}:${paneId}`;
               setLaunchedAgents((prev) => ({ ...prev, [key]: agentKind }));
             }
+            setNewSession({ machine: activeMachineId, pane: paneId });
             pendingPaneRef.current = { paneId, expiresAt: Date.now() + 8000 };
             setSelectedPaneId(paneId);
             setMobileScreen('session');

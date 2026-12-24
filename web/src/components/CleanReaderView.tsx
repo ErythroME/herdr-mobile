@@ -10,6 +10,7 @@ import {
   Flag,
   Image as ImageIcon,
   Loader2,
+  WifiOff,
   Sparkles,
   Terminal,
   XCircle,
@@ -33,11 +34,13 @@ import {
 } from './InteractiveCommandPanel';
 import { useDesktopControls } from '../hooks/useDesktopControls';
 import { ReportReader, type ReportLink } from './ReportReader';
+import { WorkMap } from './WorkMap';
 import { MarkdownContent } from './MarkdownContent';
 
 export type { ActiveSlashCommand };
 
 interface CleanReaderViewProps {
+  connected: boolean;
   clean: string;
   chat?: ChatTranscript | null;
   pane: PaneInfo;
@@ -53,6 +56,7 @@ interface CleanReaderViewProps {
   onAnswerCodex?: (title: string, labels: string[], index: number) => Promise<void>;
   onQuickPrompt?: (text: string) => Promise<void>;
   onSwitchToTerm?: () => void;
+  onOpenTeachingPane?: () => void;
   onCopyResponse: (text: string) => void;
   /** Reads the pane's visible screen again (for checking a menu before answering it); throws when unreachable. */
   onReadPaneText?: () => Promise<string | null>;
@@ -1094,7 +1098,47 @@ function GoalSummary({ goal }: { goal: NonNullable<PaneInfo['goal']> }) {
   );
 }
 
+function duration(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return seconds + 's';
+  if (seconds < 3600) return Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's';
+  return Math.floor(seconds / 3600) + 'h ' + Math.floor(seconds / 60) % 60 + 'm';
+}
+
+function LiveActivity({ chat, connected }: { chat: ChatTranscript; connected: boolean }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!connected) return;
+    const tick = () => setNow(Date.now());
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [connected]);
+
+  const activity = chat.activity;
+  const running = activity?.state === 'running' || activity?.state === 'waiting';
+  const last = activity?.updatedAt || chat.updatedAt;
+  const quiet = last > 0 && now - last >= 90000;
+  const label = !connected ? 'Disconnected' : activity?.label || 'Working…';
+  const time = !connected || !last ? '' : quiet ? 'No update for ' + duration(now - last)
+    : running ? duration(now - activity.startedAt) : duration(now - last) + ' ago';
+  const Icon = !connected ? WifiOff : quiet || activity?.state === 'error' ? AlertCircle : Loader2;
+  return (
+    <div className="mx-auto flex w-full max-w-3xl shrink-0 items-center gap-2 px-4 py-2 text-xs text-body">
+      <Icon aria-hidden className={Icon === Loader2
+        ? 'h-3.5 w-3.5 shrink-0 text-accent motion-safe:animate-spin'
+        : 'h-3.5 w-3.5 shrink-0 text-amber-800'} />
+      <span role="status" className="truncate font-medium">{label}</span>
+      <span className="ml-auto shrink-0 tabular-nums text-muted">{time}</span>
+    </div>
+  );
+}
+
 export function CleanReaderView({
+  connected,
   clean,
   chat,
   pane,
@@ -1109,6 +1153,7 @@ export function CleanReaderView({
   onAnswerCodex,
   onQuickPrompt,
   onSwitchToTerm,
+  onOpenTeachingPane,
   onCopyResponse,
   onReadPaneText,
   chatIsCached = false,
@@ -1117,14 +1162,24 @@ export function CleanReaderView({
 }: CleanReaderViewProps) {
   const desktopControls = useDesktopControls();
   const [report, setReport] = useState<ReportLink | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const openReport = (event: React.MouseEvent, message: ChatMessage) => {
     if (desktopControls || !localMachine || chat?.source !== 'codex') return;
     const anchor = event.target instanceof Element ? event.target.closest('a') : null;
-    if (!anchor || !/^http:\/\/127\.0\.0\.1:\d{4,5}\/[A-Za-z0-9_-]{32}\/#[1-9]\d{0,7}$/.test(anchor.href)) return;
+    if (!anchor) return;
+    if (anchor.getAttribute('href') === 'http://127.0.0.1:8789/map') {
+      event.preventDefault();
+      setMapOpen(true);
+      return;
+    }
+    const teaching = anchor.getAttribute('href') === 'http://127.0.0.1:8789/review#teaching';
+    if (!teaching && !/^http:\/\/127\.0\.0\.1:\d{4,5}\/[A-Za-z0-9_-]{32}\/#[1-9]\d{0,7}$/.test(anchor.href)) return;
     event.preventDefault();
+    if (teaching && onOpenTeachingPane) return onOpenTeachingPane();
+    const label = anchor.textContent?.trim();
     setReport({
       paneId: pane.pane_id, sessionId: chat.sessionId, messageId: message.id,
-      href: anchor.href, title: anchor.textContent?.trim() === anchor.href ? 'Report' : anchor.textContent?.trim() || 'Report',
+      href: anchor.href, teaching, title: label && label !== anchor.href ? label : teaching ? '教学反馈' : 'Report',
     });
   };
   const renderResponse = (text: string) => (
@@ -1477,6 +1532,9 @@ export function CleanReaderView({
     (tool.status === 'running' || tool.name === 'request_user_input_async' || isQuestionAnsweredByPrompt(tool.name))
   ));
   const hasRunningSteps = currentSteps.some(({ group }) => group?.some((tool) => tool.status === 'running'));
+  const liveActivity = !desktopControls && hasChat && chat && !chatIsCached && isWorking &&
+    !queued && !interactivePanel && !hasQuestion && !followUp && !unshownTerminalErrors.length
+    ? chat : null;
 
   const hideStartupOutput = isAiAgent && hasDedicatedAdapter && !isBlocked &&
     !detectedImages.length && !liveTerminalErrors.length && !interactivePanel;
@@ -1484,6 +1542,7 @@ export function CleanReaderView({
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-canvas">
+      {mapOpen && localMachine && <WorkMap onClose={() => setMapOpen(false)} />}
       {report && report.sessionId === chat?.sessionId && (
         <ReportReader link={report} onClose={() => setReport(null)} />
       )}
@@ -1657,7 +1716,7 @@ export function CleanReaderView({
                 ))}
               </div>
             )}
-            {!queued && !interactivePanel && !hasQuestion && isWorking && !hasRunningSteps && (
+            {desktopControls && !queued && !interactivePanel && !hasQuestion && isWorking && !hasRunningSteps && (
               <div role="status" className="flex items-center gap-2 text-sm text-muted">
                 <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
                 Working…
@@ -1852,12 +1911,13 @@ export function CleanReaderView({
         )}
       </div>
 
+      {liveActivity && <LiveActivity chat={liveActivity} connected={connected} />}
       {showJumpButton && (
         <button
           type="button"
           aria-label="Jump to latest"
           onClick={() => scrollToBottom(true)}
-          className="absolute bottom-3 left-1/2 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-white text-ink shadow-sm"
+          className={`absolute ${liveActivity ? 'bottom-11' : 'bottom-3'} left-1/2 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-white text-ink shadow-sm`}
         >
           <ArrowDown className="h-4 w-4" />
         </button>

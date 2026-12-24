@@ -11,6 +11,8 @@ import { discoverMachineAgents, isSafeAgentKind } from './agent-catalog.js';
 import { ArchiveManager } from './archive-manager.js';
 import { agentNotice, type NoticeState } from './agent-notice.js';
 import { readLocalReport } from './local-report.js';
+import { localWorkMap, validWorkChange, WorkMapConflict, type WorkMapProvider } from './work-map.js';
+import { hasTeachingLink, localTeaching, TeachingConflict, validSubmission, type TeachingProvider } from './teaching.js';
 import { createUsageReader } from './copilot-usage.js';
 import { switchCodexChat } from './codex-side.js';
 import { answerCodexQuestion, focusCodexPrompt } from './codex-question.js';
@@ -166,6 +168,8 @@ export interface AppServerOptions {
   archiveManager?: ArchiveManager;
   archiveConfigPath?: string;
   staticDir?: string;
+  teachingProvider?: TeachingProvider;
+  workMapProvider?: WorkMapProvider;
   autoConnectHerdr?: boolean;
   pollFastMs?: number;
   pollIdleMs?: number;
@@ -2390,6 +2394,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
         herdrConnected,
         version,
         protocol,
+        teachingForms: true,
         ptyAvailable: ptyManager.isAvailable(),
         authRequired: authManager.isAuthRequired() && !authManager.isRequestAuthorized(req),
       });
@@ -2423,6 +2428,31 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     }
 
     try {
+      if (pathname === '/api/work-map' && (method === 'GET' || method === 'POST')) {
+        if (extractRequestedMachineId(url) !== 'local' || req.headers['x-herdr-work-map'] !== '1' ||
+            (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') ||
+            (method === 'POST' && !/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? ''))) {
+          sendJson(res, 403, { error: 'Local request required' });
+          return;
+        }
+        const submission = method === 'POST' ? await readJsonBody(req, 8192) : undefined;
+        if (submission && !validWorkChange(submission)) {
+          sendJson(res, 400, { error: 'Invalid work change' });
+          return;
+        }
+        try {
+          const snapshot = await herdrClient.getSnapshot();
+          if (!snapshot.workspaces.some(workspace => workspace.label === 'WorkAgent')) {
+            sendJson(res, 404, { error: 'Workspace unavailable' });
+            return;
+          }
+          sendJson(res, 200, await (options.workMapProvider ?? localWorkMap)(submission));
+        } catch (error) {
+          if (error instanceof WorkMapConflict) sendJson(res, 409, { error: 'Work changed' });
+          else sendJson(res, 503, { error: 'Work map unavailable' });
+        }
+        return;
+      }
       if (method === 'GET' && pathname === '/api/copilot/usage') {
         sendJson(res, 200, await readCopilotUsage());
         return;
@@ -2902,7 +2932,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
         const action = paneMatch[2];
 
         const report = method === 'POST' && action === 'report';
-        if ((method === 'GET' && action === 'messages') || report) {
+        const teaching = method === 'POST' && action === 'teaching';
+        if ((method === 'GET' && action === 'messages') || report || teaching) {
           const { machine, client } = await resolveMachineClient(extractRequestedMachineId(url));
           let pane = findPaneInSnapshot(machine.id, paneId);
           if (!pane) {
@@ -2926,7 +2957,24 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
             }
           }
           const chat = await readTranscriptForMachine(machine, pane, visibleText);
-          if (report) {
+          if (teaching) {
+            const body = await readJsonBody(req, 8192);
+            if (!machine.isLocal || !hasTeachingLink(chat, body)) {
+              sendJson(res, 404, { error: 'Review unavailable' });
+              return;
+            }
+            if (body.submission !== undefined && !validSubmission(body.submission)) {
+              sendJson(res, 400, { error: 'Invalid answer' });
+              return;
+            }
+            try {
+              const result = await (options.teachingProvider ?? localTeaching)(body.submission);
+              sendJson(res, 200, result);
+            } catch (error) {
+              if (error instanceof TeachingConflict) sendJson(res, 409, { error: 'Question changed' });
+              else sendJson(res, 503, { error: 'Review unavailable' });
+            }
+          } else if (report) {
             const body = await readJsonBody(req, 4096);
             const markdown = machine.isLocal ? await readLocalReport(chat, body) : null;
             if (!markdown) sendJson(res, 404, { error: 'Report unavailable' });

@@ -3621,6 +3621,20 @@ describe('Codex paginated history: item rows, line skipping, and UUIDv7 lookup',
   const parse = (lines: string[]) => parseCodexJsonlContent(lines.join('\n'), 'codex-items', Date.now());
   const toolsOf = (chat: ReturnType<typeof parse>) => chat.messages.flatMap((m) => m.tools ?? []);
 
+  it('tracks the current step independently of the timestamp of a grouped assistant message', () => {
+    const steps = [
+      assistantMsg('Checking the project'),
+      execCall('checks', 'await tools.exec_command({cmd: "npm test -- private-argument"})'),
+    ];
+    const startedAt = Date.parse(ts);
+    assert.deepEqual(parse(steps).activity, { label: 'Running tests', state: 'running', startedAt, updatedAt: startedAt });
+    steps.push(execOutput('checks', 'Script running with cell ID 1').replace(ts, '2026-12-18T09:00:03Z'));
+    assert.equal(parse(steps).activity?.state, 'waiting');
+    steps.push(command('tests', 'npm test -- private-argument').replace(ts, '2026-12-18T09:02:00Z'));
+    assert.deepEqual(parse(steps).activity, { label: 'Ran tests', state: 'done', startedAt, updatedAt: startedAt + 120000 });
+    assert.equal(parse([...steps, assistantMsg('Checks finished')]).activity, undefined);
+  });
+
   it('replaces exec scripts with the commands, edits, and MCP calls they ran', () => {
     const chat = parse([
       userMsg('run the checks'),
@@ -7327,7 +7341,16 @@ describe('dynamic multi-agent discovery (GET /api/agents) and TranscriptAdapter 
     try {
       const fakeHome = path.join(tmpRoot, 'home');
       const repoCwd = path.join(tmpRoot, 'repo');
-      await fs.promises.mkdir(path.join(repoCwd, '.claude', 'commands'), { recursive: true });
+      const subdir = path.join(repoCwd, 'src');
+      await fs.promises.mkdir(subdir, { recursive: true });
+      await fs.promises.mkdir(path.join(repoCwd, '.git'));
+      const nested = path.join(repoCwd, '.claude', 'commands', 'docs');
+      await fs.promises.mkdir(nested, { recursive: true });
+      await fs.promises.writeFile(path.join(nested, 'publish.md'), 'Publish docs');
+      const claudeSkill = path.join(fakeHome, '.claude', 'skills', 'triage');
+      await fs.promises.mkdir(claudeSkill, { recursive: true });
+      await fs.promises.writeFile(path.join(claudeSkill, 'SKILL.md'), 'Triage issues');
+      await fs.promises.writeFile(path.join(nested, 'internal.md'), '---\nuser-invocable: false\n---\nInternal');
       await fs.promises.mkdir(path.join(repoCwd, '.agents', 'skills', 'deploy-check'), { recursive: true });
       await fs.promises.mkdir(path.join(fakeHome, '.codex', 'skills', 'ship-it'), { recursive: true });
 
@@ -7361,11 +7384,20 @@ describe('dynamic multi-agent discovery (GET /api/agents) and TranscriptAdapter 
 
       const codexCommands = await discoverAgentCommands({
         agent: 'codex',
-        cwd: repoCwd,
+        cwd: subdir,
         homeDir: fakeHome,
       });
       assert.ok(codexCommands.some((c) => c.command === '/approvals' && c.interactive === true));
       assert.ok(codexCommands.some((c) => c.command === '$ship-it' && c.description === 'Build, test, and tag release'));
+      const localCommands = (items: typeof codexCommands) =>
+        items.filter(c => c.source !== 'builtin').map(c => c.command).sort();
+      assert.deepEqual(localCommands(codexCommands), ['$deploy-check', '$ship-it']);
+      const claudeCommands = await discoverAgentCommands({ agent: 'claude-code', cwd: subdir, homeDir: fakeHome });
+      assert.deepEqual(localCommands(claudeCommands), ['/docs:publish', '/release-notes', '/triage']);
+      assert.ok(claudeCommands.some(c => c.command === '/goal' && c.argsHint === '[condition|clear]'));
+      assert.ok(!claudeCommands.some(c => c.command === '/subagents'));
+      const remote = await discoverAgentCommands({ agent: 'claude', cwd: subdir, homeDir: fakeHome, includeLocalSkills: false });
+      assert.deepEqual(localCommands(remote), []);
 
       // Verify REST endpoint GET /api/commands
       const mock = new MockHerdrClient();

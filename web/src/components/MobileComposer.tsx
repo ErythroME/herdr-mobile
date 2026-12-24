@@ -128,6 +128,7 @@ function isEmptyDraft(d: Draft): boolean {
 
 interface MobileComposerProps {
   pane: PaneInfo | null;
+  openingPaneId?: string;
   panes: PaneInfo[] | undefined;
   tab?: TabInfo | null;
   machineId?: string;
@@ -152,8 +153,6 @@ interface ActiveCommandMatch {
   start: number;
   end: number;
 }
-
-const commandCatalogClientCache = new Map<string, CommandHintItem[]>();
 
 const goalActions: CommandHintItem[] = [
   { name: 'clear', description: 'Remove the current goal' },
@@ -329,14 +328,14 @@ export const MobileComposer = forwardRef<MobileComposerHandle, MobileComposerPro
       []
     );
 
-    if (!pane && viewMode !== 'tui') return null;
+    if (!pane && !props.openingPaneId && viewMode !== 'tui') return null;
 
     return (
       <ComposerBody
-        key={draftKey}
+        key={props.openingPaneId && !sideId ? JSON.stringify(['launch', machine, props.openingPaneId]) : draftKey}
         ref={bodyRef}
         {...props}
-        draft={drafts.get(draftKey) ?? EMPTY_DRAFT}
+        draft={!pane && props.openingPaneId ? EMPTY_DRAFT : drafts.get(draftKey) ?? EMPTY_DRAFT}
         updateDraft={updateDraft}
       />
     );
@@ -370,19 +369,28 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     },
     ref
   ) {
-    const setText = useCallback(
-      (value: string) => updateDraft((d) => (d.text === value ? d : { ...d, text: value, sendError: undefined })),
-      [updateDraft]
-    );
+    // Until the terminal is known, keep typing out of the machine-wide TUI draft.
+    const [openingText, setOpeningText] = useState('');
+    const opening = !pane && viewMode !== 'tui';
+    const setText = useCallback((value: string) => {
+      if (opening) setOpeningText(value);
+      else updateDraft((d) => (d.text === value ? d : { ...d, text: value, sendError: undefined }));
+    }, [opening, updateDraft]);
+    useLayoutEffect(() => {
+      if (!pane || !openingText) return;
+      setText(openingText);
+      setOpeningText('');
+    }, [pane, openingText, setText]);
     // In raw TUI scope the draft text is the TUI command line.
-    const { text, attachments, uploadingCount, uploadError, sending } = draft;
+    const { attachments, uploadingCount, uploadError, sending } = draft;
+    const text = openingText || draft.text;
     const tuiCommand = text;
     const setTuiCommand = setText;
 
     const [cursorPos, setCursorPos] = useState(text.length);
     // A restored draft keeps the hint menu closed until the user edits again.
     const [hintDismissed, setHintDismissed] = useState(Boolean(text));
-    const [commandHints, setCommandHints] = useState<CommandHintItem[]>([]);
+    const [catalog, setCatalog] = useState<{ key: string; items: CommandHintItem[] }>();
     const [hintIndex, setHintIndex] = useState(0);
     const [liveMode, setLiveMode] = useState(false);
     const [liveValue, setLiveValue] = useState('');
@@ -422,34 +430,27 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     const canUseLiveMode = viewMode === 'tui' || Boolean(pane && isTerminalContext && onSendText);
     const isLiveActive = canUseLiveMode && liveMode;
 
-    // Load agent slash commands & local skills ($ and /) for autocomplete hints
+    // The server caches discovery. Never reuse a previous pane's results while loading.
+    const catalogKey = `${machineId ?? 'local'}::${effectiveBrand}::${pane?.cwd ?? ''}`;
+    const commandHints = catalog?.key === catalogKey ? catalog.items : undefined;
+    const hasSkillTrigger = commandHints?.some(item => item.trigger === '$');
     useEffect(() => {
-      if (!pane || isShellPane) {
-        setCommandHints([]);
-        return;
-      }
-      const cacheKey = `${machineId ?? 'local'}::${effectiveBrand}::${pane.cwd ?? ''}`;
-      const cached = commandCatalogClientCache.get(cacheKey);
-      if (cached) {
-        setCommandHints(cached);
-        return;
-      }
+      if (!pane || isShellPane) return;
       let cancelled = false;
       void api
         .getCommands(effectiveBrand, pane.cwd, machineId)
         .then((res) => {
           if (cancelled) return;
           const list = Array.isArray(res.commands) ? res.commands : [];
-          commandCatalogClientCache.set(cacheKey, list);
-          setCommandHints(list);
+          setCatalog({ key: catalogKey, items: list });
         })
         .catch(() => {
-          if (!cancelled) setCommandHints([]);
+          if (!cancelled) setCatalog(undefined);
         });
       return () => {
         cancelled = true;
       };
-    }, [pane?.pane_id, pane?.cwd, effectiveBrand, isShellPane, machineId]);
+    }, [pane?.pane_id, pane?.cwd, effectiveBrand, isShellPane, machineId, catalogKey]);
 
     const activeToken = useMemo(() => {
       if (!isAgentChatContext || hintDismissed) return null;
@@ -457,7 +458,7 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
     }, [isAgentChatContext, hintDismissed, text, cursorPos, effectiveBrand]);
 
     const matchingHints = useMemo(() => {
-      if (!activeToken || commandHints.length === 0) return [];
+      if (!activeToken || !commandHints?.length) return [];
       return filterAndRankCommands(commandHints, activeToken.trigger, activeToken.query);
     }, [activeToken, commandHints]);
 
@@ -1176,32 +1177,38 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                 >
                   <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => switchHintTrigger('/')}
-                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold transition-colors ${
-                          activeToken.trigger === '/'
-                            ? 'bg-emerald-500/20 text-emerald-800 border border-emerald-500/35'
-                            : 'text-muted hover:bg-zinc-100 hover:text-ink'
-                        }`}
-                      >
-                        <span className="font-mono">/</span>
-                        <span>Commands</span>
-                      </button>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => switchHintTrigger('$')}
-                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold transition-colors ${
-                          activeToken.trigger === '$'
-                            ? 'bg-violet-500/20 text-violet-800 border border-violet-500/35'
-                            : 'text-muted hover:bg-zinc-100 hover:text-ink'
-                        }`}
-                      >
-                        <span className="font-mono">$</span>
-                        <span>Skills</span>
-                      </button>
+                      {hasSkillTrigger ? (
+                        <>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => switchHintTrigger('/')}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                              activeToken.trigger === '/'
+                                ? 'bg-emerald-500/20 text-emerald-800 border border-emerald-500/35'
+                                : 'text-muted hover:bg-zinc-100 hover:text-ink'
+                            }`}
+                          >
+                            <span className="font-mono">/</span>
+                            <span>Commands</span>
+                          </button>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => switchHintTrigger('$')}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                              activeToken.trigger === '$'
+                                ? 'bg-violet-500/20 text-violet-800 border border-violet-500/35'
+                                : 'text-muted hover:bg-zinc-100 hover:text-ink'
+                            }`}
+                          >
+                            <span className="font-mono">$</span>
+                            <span>Skills</span>
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-ink">Commands</span>
+                      )}
                       <span className="text-[10.5px] text-muted">
                         {matchingHints.length}
                       </span>
@@ -1345,12 +1352,11 @@ const ComposerBody = forwardRef<Pick<MobileComposerHandle, 'focusInput'>, Compos
                     attachments.length > 0
                       ? 'Add a message…'
                       : !pane
-                        ? 'Select a session…'
+                        ? 'Message…'
                         : isShellPane
                           ? 'Run command in shell…'
                           : 'Message…'
                   }
-                  disabled={!pane}
                   className={`max-h-[128px] min-h-[36px] w-full resize-none bg-transparent px-1.5 py-1 text-[16px] leading-snug text-ink placeholder:text-muted focus:outline-none disabled:opacity-50 sm:text-[14px] ${
                     isTerminalContext ? 'font-mono' : ''
                   }`}

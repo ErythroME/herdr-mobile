@@ -52,6 +52,7 @@ export interface UseHerdrSocketResult {
   selectMachine: (machineId: string) => void;
   subscribePane: (paneId: string | null, lines?: number) => void;
   refreshSnapshot: () => void;
+  recoverPane: (paneId: string, signal: AbortSignal) => Promise<boolean>;
   sendKeys: (paneId: string, keys: string[]) => Promise<void>;
   sendText: (paneId: string, text: string) => Promise<void>;
   /** `onlyWhenReady`: rejects instead of sending when the agent is busy or waits for an answer. */
@@ -520,26 +521,37 @@ export function useHerdrSocket(
     [sendRaw]
   );
 
-  const refreshSnapshot = useCallback(() => {
+  const readSnapshot = useCallback(async (paneId?: string, signal?: AbortSignal) => {
     const mid = activeMachineIdRef.current;
-    if (!sendRaw({ type: 'refresh_snapshot', machineId: mid })) {
-      api
-        .getSnapshot(mid)
-        .then((res) => {
-          if (activeMachineIdRef.current !== mid) return;
-          setSnapshot(res.snapshot);
-          setPreviews(res.previews ?? {});
-          if (res.paneActivity) {
-            setPaneActivity((prev) => mergePaneActivity(prev, res.paneActivity));
-          }
-          if (Array.isArray(res.archivedPaneIds)) {
-            setArchivedPaneIds(res.archivedPaneIds);
-          }
-          recordAutoRestored(res.autoRestoredPaneIds);
-        })
-        .catch(() => {});
+    const res = await api.getSnapshot(mid, signal);
+    if (signal?.aborted || activeMachineIdRef.current !== mid) return false;
+    if (paneId && (subscribedRef.current.paneId !== paneId ||
+        !res.snapshot?.panes.some(p => p.pane_id === paneId))) return false;
+    setSnapshot(res.snapshot);
+    setPreviews(res.previews ?? {});
+    if (res.paneActivity) setPaneActivity(prev => mergePaneActivity(prev, res.paneActivity));
+    if (Array.isArray(res.archivedPaneIds)) setArchivedPaneIds(res.archivedPaneIds);
+    recordAutoRestored(res.autoRestoredPaneIds);
+    return true;
+  }, [recordAutoRestored]);
+
+  const refreshSnapshot = useCallback(() => {
+    if (!sendRaw({ type: 'refresh_snapshot', machineId: activeMachineIdRef.current })) {
+      void readSnapshot().catch(() => {});
     }
-  }, [sendRaw, recordAutoRestored]);
+  }, [sendRaw, readSnapshot]);
+
+  const recoverPane = useCallback(async (paneId: string, signal: AbortSignal) => {
+    const socket = wsRef.current;
+    if (!await readSnapshot(paneId, signal)) return false;
+    // An OPEN socket can silently miss both the launch broadcast and the refresh.
+    // Replace it so onopen restores the current machine and pane subscription.
+    if (socket === wsRef.current && !signal.aborted) {
+      socket?.close();
+      connect();
+    }
+    return true;
+  }, [connect, readSnapshot]);
 
   const sendKeys = useCallback(
     async (paneId: string, keys: string[]) => {
@@ -590,6 +602,7 @@ export function useHerdrSocket(
     selectMachine,
     subscribePane,
     refreshSnapshot,
+    recoverPane,
     sendKeys,
     sendText,
     sendPrompt,

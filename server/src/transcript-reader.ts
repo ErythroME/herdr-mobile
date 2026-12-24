@@ -47,6 +47,12 @@ interface CodexTurn {
 export interface ChatTranscript {
   sideChat?: boolean;
   turn?: CodexTurn;
+  activity?: {
+    label: string;
+    state: 'running' | 'waiting' | 'done' | 'error';
+    startedAt: number;
+    updatedAt: number;
+  };
   source: string;
   sessionId: string;
   messages: ChatMessage[];
@@ -185,6 +191,7 @@ interface CodexExecRow {
 
 interface CodexParseState {
   turn?: CodexTurn;
+  latestCall?: { tool: ChatToolCall; item?: ChatToolCall; startedAt: number; updatedAt: number; background?: boolean };
   messages: ChatMessage[];
   toolCallsById: Map<string, ChatToolCall>;
   currentAssistant: ChatMessage | null;
@@ -2119,6 +2126,40 @@ function ensureCodexAssistant(state: CodexParseState, timestamp: string | undefi
   return state.currentAssistant;
 }
 
+// The live strip uses fixed labels, never command arguments or tool output. A script's
+// row can be upgraded to its underlying operation after the call has already started.
+function codexActivity({ latestCall }: CodexParseState): ChatTranscript['activity'] {
+  if (!latestCall) return;
+  const { startedAt, updatedAt, background } = latestCall;
+  const tool = latestCall.item ?? latestCall.tool;
+  const name = tool.name.toLowerCase();
+  const summary = tool.summary;
+  const waiting = background || /^(?:wait|wait_agent|write_stdin|sleep)$/.test(name) || summary === 'write_stdin';
+  const failed = tool.status === 'error' || latestCall.tool.status === 'error';
+  const pending = background || (waiting && tool.status === 'running');
+  const state = failed ? 'error' : pending ? 'waiting' : tool.status;
+  const label = (running: string, done: string) => ({
+    label: state === 'error' ? 'Step failed' : state === 'done' ? done : running,
+    state, startedAt, updatedAt,
+  } as const);
+  if (name === 'wait_agent') return label('Waiting for agents', 'Checked agents');
+  if (waiting) return label('Waiting for results', 'Checked results');
+  if (name === 'edit' || name === 'apply_patch' || /^apply_patch\b/.test(summary)) return label('Editing files', 'Edited files');
+  if (name === 'spawn_agent') return label('Starting agent', 'Started agent');
+  if (name === 'websearch') return label('Searching the web', 'Searched the web');
+  if (/^(?:shell|exec|exec_command|js)$/.test(name)) {
+    if (/^(?:(?:npm|pnpm|yarn|dotnet|cargo|go) (?:run )?test|pytest|python\S* -m (?:pytest|unittest))\b/i.test(summary)) {
+      return label('Running tests', 'Ran tests');
+    }
+    if (/^(?:npm|pnpm|yarn|dotnet|cargo|go) (?:run )?build\b/i.test(summary)) return label('Building project', 'Ran build');
+    if (/^(?:rg|grep|select-string)\b/i.test(summary)) return label('Searching files', 'Searched files');
+    if (/^(?:read|cat|gc|get-content|sed|head|tail)\b/i.test(summary)) return label('Reading files', 'Read files');
+    if (/^git (?:status|diff|log|show)\b/i.test(summary)) return label('Checking Git', 'Checked Git');
+    return label('Running command', 'Ran command');
+  }
+  return label('Running tool', 'Ran tool');
+}
+
 /**
  * Turns a completed item into a chat row: it replaces the `exec` script call that produced it
  * (the model's only tool in paginated history), or is added to the current turn.
@@ -2151,6 +2192,11 @@ function applyCodexCompletedItem(
   const row = buildCodexItemRow(`codex-item-${rawId || ++state.seq}`, itemType, item);
   if (!row) return;
   const match = findCodexExecRowForItem(state, itemType, item);
+  if (match && state.latestCall?.tool === match.row.tool && timestamp) {
+    state.latestCall.item = row;
+    state.latestCall.updatedAt = Date.parse(timestamp) || state.latestCall.updatedAt;
+    state.latestCall.background = false;
+  }
   if (match?.fresh) {
     match.row.upgraded = true;
     const target = match.row.tool;
@@ -2226,6 +2272,7 @@ function applyCodexJsonlLine(state: CodexParseState, rawLine: string): void {
     if (evType === 'task_started' || evType === 'task_complete' || evType === 'turn_aborted') {
       const id = nonEmptyString(evPayload.turn_id) ?? state.turn?.id;
       if (id && (evType === 'task_started' || !state.turn || state.turn.id === id)) {
+        state.latestCall = undefined;
         state.turn = {
           id,
           state: evType === 'task_started' ? 'running' : evType === 'task_complete' ? 'complete' : 'aborted',
@@ -2309,11 +2356,12 @@ function applyCodexJsonlLine(state: CodexParseState, rawLine: string): void {
       }
       const text = parts.join('\n\n').trim();
       if (text.startsWith('Side conversation boundary.\n\nEverything before this boundary is inherited history')) {
-        Object.assign(state, createCodexParseState(), { turn: undefined });
+        Object.assign(state, createCodexParseState(), { turn: undefined, latestCall: undefined });
         return;
       }
       if (text) {
         const id = typeof payload.id === 'string' && payload.id ? payload.id : `u-${++state.seq}`;
+        state.latestCall = undefined;
         state.messages.push({
           id,
           role: 'user',
@@ -2347,6 +2395,7 @@ function applyCodexJsonlLine(state: CodexParseState, rawLine: string): void {
       }
       const text = parts.join('\n\n').trim();
       if (text) {
+        state.latestCall = undefined;
         if (state.currentAssistant && !state.currentAssistant.text) {
           state.currentAssistant.text = text;
           if (timestamp) state.currentAssistant.timestamp = timestamp;
@@ -2441,6 +2490,8 @@ function applyCodexJsonlLine(state: CodexParseState, rawLine: string): void {
     );
     assistant.tools!.push(toolCall);
     state.toolCallsById.set(callId, toolCall);
+    const startedAt = Date.parse(timestamp ?? '');
+    state.latestCall = Number.isFinite(startedAt) ? { tool: toolCall, startedAt, updatedAt: startedAt } : undefined;
     if (isExecScript) {
       state.turnExecScripts += 1;
       state.execRows.push({
@@ -2469,6 +2520,10 @@ function applyCodexJsonlLine(state: CodexParseState, rawLine: string): void {
       const outStr = extractTextFromContent(payload.output).trim();
       const execRow = state.execRows.find((row) => row.tool === target);
       const scriptFailed = execRow !== undefined && /^Script failed\b/i.test(outStr);
+      if (state.latestCall?.tool === target) {
+        state.latestCall.updatedAt = Date.parse(timestamp ?? '') || state.latestCall.updatedAt;
+        state.latestCall.background = /^Script running\b/i.test(outStr);
+      }
       if (execRow) {
         if (/^Script running\b/i.test(outStr)) execRow.background = true;
         else execRow.open = false;
@@ -2508,6 +2563,7 @@ function finalizeLinearTranscript(
   const outputMessages = cloneMessages ? cloneChatMessages(capped) : capped;
   const lastPreview = computeLastPreview(outputMessages);
   const lastActivityAt = resolveLastMessageTimestamp(outputMessages, updatedAt);
+  const activity = 'execRows' in state ? codexActivity(state) : undefined;
   const settings = reportedSettings(
     'execRows' in state ? { model: state.currentModel, effort: state.currentEffort } : state.settings,
   );
@@ -2518,6 +2574,7 @@ function finalizeLinearTranscript(
     messages: outputMessages,
     lastPreview,
     updatedAt: lastActivityAt,
+    ...(activity ? { activity } : {}),
     ...('turn' in state && state.turn ? { turn: state.turn } : {}),
     ...(settings ? { settings } : {}),
   };

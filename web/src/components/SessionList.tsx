@@ -45,6 +45,7 @@ import {
 } from '../utils/format';
 import { useDesktopControls } from '../hooks/useDesktopControls';
 import { CopilotUsage } from './CopilotUsage';
+import { WorkMap } from './WorkMap';
 import { SessionActionSheet } from './SessionActionSheet';
 
 // Herdr Radar's text symbols work without a terminal icon font.
@@ -95,6 +96,7 @@ const LONG_PRESS_MOVE_PX = 10;
 /** A scroll leaves the touch slop (or is cancelled) sooner than this, so it fetches nothing. */
 const PREFETCH_PRESS_MS = 40;
 const GROUP_BY_WORKSPACE_STORAGE_KEY = 'herdr_group_by_workspace';
+const COLLAPSED_KEY = 'herdr_collapsed_workspaces';
 
 export function SessionList({
   snapshot,
@@ -132,10 +134,17 @@ export function SessionList({
       return false;
     }
   });
-  const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Record<string, boolean>>({});
+  const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]'));
+    } catch {
+      return new Set();
+    }
+  });
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [actionPaneId, setActionPaneId] = useState<string | null>(null);
   const [, setTimeTick] = useState(0);
 
@@ -404,8 +413,8 @@ export function SessionList({
       order: number,
       number?: number
     ) => {
-      let hasBlocked = false;
-      let hasWorking = false;
+      let blocked = 0;
+      let working = 0;
       let maxTs = 0;
       let maxSeq = 0;
       for (const p of wsPanes) {
@@ -414,23 +423,13 @@ export function SessionList({
         const seq = agentByPaneId.get(p.pane_id)?.state_change_seq ?? 0;
         if (seq > maxSeq) maxSeq = seq;
         if (archivedSet.has(p.pane_id)) continue;
-        if (p.agent_status === 'blocked') hasBlocked = true;
-        if (p.agent_status === 'working') hasWorking = true;
+        if (p.agent_status === 'blocked') blocked++;
+        if (p.agent_status === 'working') working++;
       }
-      return { id, label, number, panes: wsPanes, hasBlocked, hasWorking, maxTs, maxSeq, order };
+      return { id, label, number, panes: wsPanes, blocked, working, maxTs, maxSeq, order };
     };
 
-    const sections: {
-      id: string;
-      label: string;
-      number?: number;
-      panes: PaneInfo[];
-      hasBlocked: boolean;
-      hasWorking: boolean;
-      maxTs: number;
-      maxSeq: number;
-      order: number;
-    }[] = [];
+    const sections: ReturnType<typeof buildSection>[] = [];
 
     let orderIdx = 0;
     for (const ws of workspaces) {
@@ -452,6 +451,7 @@ export function SessionList({
       sections.push(buildSection(wsId, 'Workspace', wsPanes, orderIdx++));
     }
 
+    if (!desktopControls) return sections;
     sections.sort((a, b) => {
       if (a.maxTs !== b.maxTs) return b.maxTs - a.maxTs;
       if (a.maxSeq !== b.maxSeq) return b.maxSeq - a.maxSeq;
@@ -459,7 +459,7 @@ export function SessionList({
     });
 
     return sections;
-  }, [sortedFilteredPanes, workspaces, archivedSet, paneActivity, agentByPaneId]);
+  }, [sortedFilteredPanes, workspaces, archivedSet, paneActivity, agentByPaneId, desktopControls]);
 
   const actionPane = useMemo(() => {
     if (!actionPaneId) return null;
@@ -472,9 +472,16 @@ export function SessionList({
     ? actionWorkspace.label || `Workspace ${actionWorkspace.number}`
     : undefined;
 
-  const toggleWorkspaceCollapsed = useCallback((wsId: string) => {
-    setCollapsedWorkspaces((prev) => ({ ...prev, [wsId]: !prev[wsId] }));
-  }, []);
+  const toggleWorkspaceCollapsed = (key: string) => {
+    const next = new Set(collapsedWorkspaces);
+    if (!next.delete(key)) next.add(key);
+    setCollapsedWorkspaces(next);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+    } catch {
+      // Keep the in-memory preference when storage is unavailable.
+    }
+  };
 
   const handleToggleSearch = useCallback(() => {
     if (searchOpen || query) {
@@ -573,10 +580,18 @@ export function SessionList({
 
   const defaultNewWorkspaceId = selectedWorkspaceId !== 'all' ? selectedWorkspaceId : undefined;
   const showArchivedPill = counts.archived > 0 || filter === 'archived';
-  const showGroupHeaders = desktopControls && selectedWorkspaceId === 'all' && groupByWorkspace;
+  const showGroupHeaders = desktopControls
+    ? selectedWorkspaceId === 'all' && groupByWorkspace
+    : workspaces.length > 1 && !query.trim() && filter !== 'archived';
   const showFlatWorkspacePill =
     selectedWorkspaceId === 'all' && !showGroupHeaders && workspaces.length > 1;
   const isSearchActive = searchOpen || query.length > 0;
+  const workMap = activeMachineId === 'local' && filter !== 'archived' && !isSearchActive &&
+    workspaces.some(w => w.label === 'WorkAgent' && (selectedWorkspaceId === 'all' || selectedWorkspaceId === w.workspace_id));
+  const mapButton = workMap && (
+    <button type="button" className="min-h-11 px-2 text-sm font-medium text-accent"
+      onClick={() => setMapOpen(true)}>核对工作</button>
+  );
   const searchSwipe = useSwipeBack(isSearchActive && !usageOpen && !actionPane ? handleToggleSearch : undefined);
   const usageSwipe = useSwipeBack(() => setUsageOpen(false));
 
@@ -653,6 +668,9 @@ export function SessionList({
             <h3 className="truncate text-[15.5px] font-semibold tracking-tight text-ink">
               {display.title}
             </h3>
+            {!desktopControls && showFlatWorkspacePill && wsLabel && (
+              <p className="truncate text-xs text-muted">{wsLabel}</p>
+            )}
             {desktopControls && display.subtitle && (
               <p className="hidden md:block mt-0.5 truncate text-[12px] font-medium text-muted">
                 {display.subtitle}
@@ -1316,17 +1334,21 @@ export function SessionList({
           )}
 
           {/* Workspace Groups or Flat Recent Cards */}
+          {(!showGroupHeaders || !groupedWorkspaces.some(g => g.label === 'WorkAgent')) && mapButton}
           {sortedFilteredPanes.length > 0 ? (
             showGroupHeaders ? (
-              <div className="space-y-4">
+              <div className={desktopControls ? 'space-y-4' : 'space-y-2'}>
                 {groupedWorkspaces.map((section) => {
-                  const isCollapsed = Boolean(collapsedWorkspaces[section.id]);
+                  const collapseKey = JSON.stringify([activeMachineId, section.id]);
+                  const isCollapsed = collapsedWorkspaces.has(collapseKey);
                   return (
                     <section key={section.id}>
-                      <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-line bg-subtle px-2.5 py-1.5">
+                      <div className={desktopControls
+                        ? 'mb-2 flex items-center justify-between gap-2 rounded-xl border border-line bg-subtle px-2.5 py-1.5'
+                        : 'flex items-stretch pl-1'}>
                         <button
                           type="button"
-                          onClick={() => toggleWorkspaceCollapsed(section.id)}
+                          onClick={() => toggleWorkspaceCollapsed(collapseKey)}
                           aria-expanded={!isCollapsed}
                           className="flex min-w-0 flex-1 items-center gap-2 text-left transition-colors hover:text-ink"
                         >
@@ -1335,32 +1357,43 @@ export function SessionList({
                               isCollapsed ? '-rotate-90' : ''
                             }`}
                           />
-                          {section.hasBlocked ? (
+                          {desktopControls && (section.blocked ? (
                             <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-400" />
-                          ) : section.hasWorking ? (
+                          ) : section.working ? (
                             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-                          ) : null}
-                          <h2 className="truncate text-[11.5px] font-semibold tracking-wide text-body uppercase">
+                          ) : null)}
+                          <h2 className={desktopControls
+                            ? 'truncate text-[11.5px] font-semibold tracking-wide text-body uppercase'
+                            : 'truncate text-sm font-semibold text-ink'}>
                             {section.label}
                           </h2>
-                          <span className="shrink-0 rounded-full bg-subtle px-1.5 py-0.2 text-[10px] font-semibold text-muted">
+                          <span className={desktopControls
+                            ? 'shrink-0 rounded-full bg-subtle px-1.5 py-0.2 text-[10px] font-semibold text-muted'
+                            : 'shrink-0 text-xs text-muted'}>
                             {section.panes.length}
                           </span>
+                          {!desktopControls && isCollapsed && (
+                            <span className="ml-auto flex shrink-0 flex-wrap justify-end gap-x-2 text-xs">
+                              {section.blocked > 0 && <span className="font-semibold text-red-700">{section.blocked} blocked</span>}
+                              {section.working > 0 && <span className="text-muted">{section.working} working</span>}
+                            </span>
+                          )}
                         </button>
 
+                        {section.label === 'WorkAgent' && mapButton}
                         <button
                           type="button"
                           onClick={() => onOpenNewModal(section.id)}
                           aria-label={`New session in ${section.label}`}
                           title={`New session in ${section.label}`}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-zinc-100 hover:text-ink active:scale-95"
+                          className={`flex shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-zinc-100 hover:text-ink active:scale-95 ${desktopControls ? 'h-6 w-6' : 'h-11 w-11'}`}
                         >
-                          <Plus className="h-3.5 w-3.5" />
+                          <Plus className={desktopControls ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
                         </button>
                       </div>
 
                       {!isCollapsed && (
-                        <div className="space-y-2.5">
+                        <div className={desktopControls ? 'space-y-2.5' : 'flex flex-col'}>
                           {section.panes.map((pane) => renderCard(pane))}
                         </div>
                       )}
@@ -1371,16 +1404,6 @@ export function SessionList({
             ) : (
               <div className={desktopControls ? 'space-y-2.5' : 'flex flex-col'}>
                 {sortedFilteredPanes.map(renderCard)}
-                {!desktopControls && counts.archived > 0 && !query && (
-                  <button
-                    type="button"
-                    onClick={() => setFilter(filter === 'archived' ? 'all' : 'archived')}
-                    className="flex min-h-12 items-center justify-center gap-2 text-sm text-muted"
-                  >
-                    <Archive className="h-4 w-4" />
-                    {filter === 'archived' ? 'View active sessions' : 'Archived sessions'}
-                  </button>
-                )}
               </div>
             )
           ) : machineConnecting && !snapshot ? (
@@ -1501,9 +1524,20 @@ export function SessionList({
               </div>
             </div>
           )}
+          {!desktopControls && sortedFilteredPanes.length > 0 && counts.archived > 0 && !query && (
+            <button
+              type="button"
+              onClick={() => setFilter(filter === 'archived' ? 'all' : 'archived')}
+              className="flex min-h-12 w-full items-center justify-center gap-2 text-sm text-muted"
+            >
+              <Archive className="h-4 w-4" />
+              {filter === 'archived' ? 'View active sessions' : 'Archived sessions'}
+            </button>
+          )}
         </div>
       </div>
 
+      {mapOpen && activeMachineId === 'local' && <WorkMap onClose={() => setMapOpen(false)} />}
       {usageOpen && !isRemoteMachine && (
         <dialog
           {...usageSwipe}

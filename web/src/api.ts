@@ -16,6 +16,42 @@ import type {
   UploadImageResponse,
 } from './types';
 
+interface ReaderSource {
+  paneId: string;
+  sessionId: string;
+  messageId: string;
+  href: string;
+}
+
+interface TeachingItem {
+  id: string;
+  revision: number;
+  today: boolean;
+}
+
+interface QuestionText {
+  topic: string;
+  situation: string;
+  question: string;
+  options: string[];
+}
+
+export type TeachingQuestion = TeachingItem & (
+  | ({ state: 'open' } & QuestionText)
+  | ({ state: 'answered'; at: number; prediction: string; choice: string | null; reason: string | null } & QuestionText)
+  | { state: 'inactive'; at: number }
+  | { state: 'skipped' | 'withdrawn' }
+);
+
+export interface TeachingSubmission {
+  id: string;
+  revision: number;
+  action: 'answer' | 'skip' | 'withdraw';
+  option: number | null;
+  reason: string;
+  seconds: number;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -89,8 +125,8 @@ export const api = {
   health: () => request<HealthResponse>('/api/health'),
   getMachines: () => request<MachinesResponse>('/api/machines'),
   snapshot: (machine?: string) => request<SnapshotResponse>(withMachine('/api/snapshot', machine)),
-  getSnapshot: (machine?: string) =>
-    request<SnapshotResponse>(withMachine('/api/snapshot', machine)),
+  getSnapshot: (machine?: string, signal?: AbortSignal) =>
+    request<SnapshotResponse>(withMachine('/api/snapshot', machine), { signal, cache: 'no-store' }),
   getTunnel: () => request<TunnelStatus>('/api/tunnel'),
   startTunnel: (anonymous = false) =>
     request<TunnelStatus>('/api/tunnel/start', {
@@ -147,11 +183,28 @@ export const api = {
         machine
       )
     ),
+  readTeachingFrame: (paneId: string, signal: AbortSignal) =>
+    request<{ text: string }>(
+      withMachine('/api/pane/' + encodeURIComponent(paneId) + '/read?source=recent_unwrapped&format=text&strip_ansi=true&lines=100', 'local'),
+      { signal },
+    ),
+  workMap: <T>(signal: AbortSignal, change?: Record<string, unknown>) =>
+    request<T>('/api/work-map', {
+      signal, headers: { 'Content-Type': 'application/json', 'X-Herdr-Work-Map': '1' },
+      method: change ? 'POST' : 'GET', body: change ? JSON.stringify(change) : undefined,
+    }),
   readReport: (
-    { paneId, sessionId, messageId, href }: { paneId: string; sessionId: string; messageId: string; href: string },
+    { paneId, sessionId, messageId, href }: ReaderSource,
     signal: AbortSignal,
   ) => request<{ markdown: string }>('/api/pane/' + encodeURIComponent(paneId) + '/report', {
     method: 'POST', body: JSON.stringify({ sessionId, messageId, href }), signal,
+  }),
+  teaching: (
+    { paneId, sessionId, messageId, href }: ReaderSource,
+    signal: AbortSignal,
+    submission?: TeachingSubmission,
+  ) => request<{ questions: TeachingQuestion[] }>('/api/pane/' + encodeURIComponent(paneId) + '/teaching', {
+    method: 'POST', body: JSON.stringify({ sessionId, messageId, href, submission }), signal,
   }),
   getPaneMessages: (paneId: string, machine?: string, init?: RequestInit) =>
     request<{ chat: ChatTranscript | null }>(

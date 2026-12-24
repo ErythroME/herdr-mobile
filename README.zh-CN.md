@@ -9,7 +9,7 @@
 准备好 Node.js 20 或更高版本、[Herdr TUI](https://herdr.dev/tui/) 和你常用的 agent CLI。先在运行 agent 的电脑上启动 Herdr，再打开一个终端：
 
 ```sh
-npm install --global --registry=https://registry.npmjs.org https://github.com/ErythroME/herdr-mobile/releases/download/mobile-0.4.10-2/herdr-mobile.tgz
+npm install --global --registry=https://registry.npmjs.org https://github.com/ErythroME/herdr-mobile/releases/download/mobile-0.4.10-3/herdr-mobile.tgz
 herdr-mobile --tunnel
 ```
 

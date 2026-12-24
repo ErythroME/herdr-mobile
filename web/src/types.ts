@@ -80,6 +80,7 @@ export interface HerdrSnapshot {
 
 export interface HealthResponse {
   ok: boolean;
+  teachingForms?: boolean;
   herdrConnected: boolean;
   version?: string;
   protocol?: number | string;
@@ -218,6 +219,12 @@ export interface ChatSettings {
 }
 
 export interface ChatTranscript {
+  activity?: {
+    label: string;
+    state: 'running' | 'waiting' | 'done' | 'error';
+    startedAt: number;
+    updatedAt: number;
+  };
   turn?: { id: string; state: 'running' | 'complete' | 'aborted'; goal: boolean };
   sideChat?: boolean;
   source: string;

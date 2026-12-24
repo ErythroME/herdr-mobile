@@ -11,6 +11,7 @@ interface BuiltinCommandDef {
 }
 
 const BUILTIN_SLASH_COMMANDS: Record<string, BuiltinCommandDef[]> = {
+  // Claude Code 2.1.319: the SDK's initialize response omits terminal-only commands.
   claude: [
     { name: 'btw', description: 'Ask a side question', argsHint: '[question]' },
     { name: 'model', description: 'Switch Claude model', argsHint: '[model]', interactive: true },
@@ -31,6 +32,40 @@ const BUILTIN_SLASH_COMMANDS: Record<string, BuiltinCommandDef[]> = {
     { name: 'init', description: 'Initialize CLAUDE.md in this repo' },
     { name: 'doctor', description: 'Diagnose installation & environment' },
     { name: 'help', description: 'Show available commands & shortcuts', interactive: true },
+    { name: 'goal', description: 'Work until a condition is met or clear the goal', argsHint: '[condition|clear]' },
+    { name: 'effort', description: 'Set reasoning effort', argsHint: '[level]' },
+    { name: 'usage', description: 'View account usage and limits', interactive: true },
+    { name: 'skills', description: 'Browse available skills', interactive: true },
+    { name: 'reload-skills', description: 'Reload skills and custom commands' },
+    { name: 'agents', description: 'Manage subagents', interactive: true },
+    { name: 'tasks', description: 'View background tasks', interactive: true },
+    { name: 'hooks', description: 'Inspect configured hooks', interactive: true },
+    { name: 'plugin', description: 'Manage plugins', interactive: true },
+    { name: 'reload-plugins', description: 'Reload installed plugins' },
+    { name: 'add-dir', description: 'Add a working directory', argsHint: '[directory]' },
+    { name: 'diff', description: 'Inspect changes in the current session', interactive: true },
+    { name: 'rewind', description: 'Restore a conversation or code checkpoint', interactive: true },
+    { name: 'branch', description: 'Branch the conversation', argsHint: '[name]' },
+    { name: 'rename', description: 'Rename this session', argsHint: '[name]' },
+    { name: 'color', description: 'Set the session color', argsHint: '[color]' },
+    { name: 'theme', description: 'Choose a terminal theme', interactive: true },
+    { name: 'output-style', description: 'Choose a response style', argsHint: '[style]' },
+    { name: 'copy', description: 'Copy the last response' },
+    { name: 'export', description: 'Export this conversation', argsHint: '[file]' },
+    { name: 'recap', description: 'Summarize recent work' },
+    { name: 'insights', description: 'Analyze your Claude Code sessions' },
+    { name: 'autocompact', description: 'Configure automatic compaction', argsHint: '[auto|tokens]' },
+    { name: 'focus', description: 'Toggle focus mode', argsHint: '[on|off]' },
+    { name: 'loop', description: 'Repeat a prompt at an interval', argsHint: '[interval] [prompt]' },
+    { name: 'debug', description: 'Diagnose a session issue', argsHint: '[issue]' },
+    { name: 'code-review', description: 'Review code changes', argsHint: '[target]' },
+    { name: 'security-review', description: 'Review pending changes for security issues' },
+    { name: 'simplify', description: 'Simplify changed code', argsHint: '[target]' },
+    { name: 'batch', description: 'Run a change across worktrees', argsHint: '<instruction>' },
+    { name: 'verify', description: 'Verify changes in the project' },
+    { name: 'run', description: 'Run the project' },
+    { name: 'update-config', description: 'Update Claude Code settings' },
+    { name: 'claude-api', description: 'Work with the Claude API' },
   ],
   // Built-ins from Codex CLI 0.174.0. Availability varies by release and feature flags.
   codex: [
@@ -191,7 +226,7 @@ export function clearCommandCatalogCache(): void {
   catalogCache.clear();
 }
 
-export function parseSkillFrontmatter(raw: string): { name?: string; description?: string } {
+export function parseSkillFrontmatter(raw: string): { name?: string; description?: string; hidden?: boolean } {
   const normalized = raw.replace(/\r\n/g, '\n');
   if (!normalized.startsWith('---\n')) {
     return {};
@@ -233,7 +268,7 @@ export function parseSkillFrontmatter(raw: string): { name?: string; description
     }
   }
 
-  return { name, description };
+  return { name, description, hidden: /^user-invocable:[ \t]*false\b/im.test(block) };
 }
 
 function shortenDescription(desc: string | undefined, fallback: string): string {
@@ -261,6 +296,7 @@ const SCAN_CONCURRENCY = 16;
 async function scanSkillsDirectory(
   dirPath: string,
   seen: Map<string, DiscoveredSkill>,
+  claude = false,
 ): Promise<void> {
   if (seen.size >= MAX_SCANNED_ITEMS) return;
   let entries: fs.Dirent[];
@@ -287,6 +323,7 @@ async function scanSkillsDirectory(
       if (seen.size >= MAX_SCANNED_ITEMS) break;
       if (head === null) continue;
       const meta = parseSkillFrontmatter(head);
+      if (claude && meta.hidden) continue;
       const rawName = (meta.name || entry.name).trim();
       if (!rawName || /\s/.test(rawName)) continue;
       const key = rawName.toLowerCase();
@@ -304,6 +341,7 @@ async function scanSkillsDirectory(
 async function scanMarkdownCommandsDirectory(
   dirPath: string,
   seen: Map<string, DiscoveredSkill>,
+  prefix = '',
 ): Promise<void> {
   if (seen.size >= MAX_SCANNED_ITEMS) return;
   let entries: fs.Dirent[];
@@ -321,7 +359,7 @@ async function scanMarkdownCommandsDirectory(
     const batch = files.slice(offset, offset + SCAN_CONCURRENCY);
     const results = await Promise.all(
       batch.map(async (entry) => {
-        const cmdName = entry.name.slice(0, -3).trim();
+        const cmdName = prefix + entry.name.slice(0, -3).trim();
         if (!cmdName || /\s/.test(cmdName) || seen.has(cmdName.toLowerCase())) {
           return null;
         }
@@ -336,6 +374,7 @@ async function scanMarkdownCommandsDirectory(
       if (seen.has(key)) continue;
 
       const meta = item.head ? parseSkillFrontmatter(item.head) : {};
+      if (meta.hidden) continue;
       let desc = meta.description;
       if (!desc && item.head) {
         const firstLine = item.head
@@ -351,6 +390,11 @@ async function scanMarkdownCommandsDirectory(
         description: shortenDescription(desc, 'Custom command'),
         source: 'custom',
       });
+    }
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory() && !entry.name.startsWith('.')) {
+      await scanMarkdownCommandsDirectory(path.join(dirPath, entry.name), seen, prefix + entry.name + ':');
     }
   }
 }
@@ -410,47 +454,61 @@ export async function discoverAgentCommands(
   if (includeLocalSkills) {
     const discovered = new Map<string, DiscoveredSkill>();
 
-    // Project-local commands & skills take precedence over user-global ones
-    if (cwd) {
-      await scanMarkdownCommandsDirectory(path.join(cwd, '.claude', 'commands'), discovered);
-      await scanSkillsDirectory(path.join(cwd, '.claude', 'skills'), discovered);
-      await scanSkillsDirectory(path.join(cwd, '.agents', 'skills'), discovered);
-      await scanSkillsDirectory(path.join(cwd, '.codex', 'skills'), discovered);
+    const claude = agentKey === 'claude';
+    const codex = agentKey === 'codex';
+    const projectDirs = cwd ? [cwd] : [];
+    if (cwd && (claude || codex) && path.isAbsolute(cwd)) {
+      // Include parent skills only inside the same repository.
+      const parents: string[] = [];
+      for (let dir = cwd; ; dir = path.dirname(dir)) {
+        if (await fs.promises.stat(path.join(dir, '.git')).catch(() => null)) {
+          projectDirs.push(...parents);
+          break;
+        }
+        if (dir === path.dirname(dir)) break;
+        parents.push(path.dirname(dir));
+      }
     }
-
-    await scanMarkdownCommandsDirectory(path.join(homeDir, '.claude', 'commands'), discovered);
-    await scanSkillsDirectory(path.join(homeDir, '.claude', 'skills'), discovered);
-    await scanSkillsDirectory(path.join(homeDir, '.codex', 'skills'), discovered);
-    await scanSkillsDirectory(path.join(homeDir, '.agents', 'skills'), discovered);
+    // Claude resolves personal skills before project skills. Other agents keep
+    // the project-first order, with the closest directory winning.
+    const roots = claude ? [homeDir, ...projectDirs] : [...projectDirs, homeDir];
+    for (const root of new Set(roots)) {
+      if (!codex) {
+        const config = root === homeDir && !options.homeDir && process.env.CLAUDE_CONFIG_DIR
+          ? process.env.CLAUDE_CONFIG_DIR : path.join(root, '.claude');
+        await scanSkillsDirectory(path.join(config, 'skills'), discovered, claude);
+        await scanMarkdownCommandsDirectory(path.join(config, 'commands'), discovered);
+      }
+      if (!claude) {
+        await scanSkillsDirectory(path.join(root, '.agents', 'skills'), discovered);
+        if (!codex || root === homeDir) {
+          const config = root === homeDir && !options.homeDir && process.env.CODEX_HOME
+            ? process.env.CODEX_HOME : path.join(root, '.codex');
+          await scanSkillsDirectory(path.join(config, 'skills'), discovered);
+        }
+      }
+    }
 
     const sortedSkills = Array.from(discovered.values()).sort((a, b) =>
       a.name.localeCompare(b.name),
     );
 
-    // Expose discovered skills & custom commands under '/' (skipping builtin name collisions)
+    // Codex mentions skills with $, while Claude invokes them as slash commands.
     for (const skill of sortedSkills) {
       const key = skill.name.toLowerCase();
-      if (!slashSeen.has(key)) {
-        slashSeen.add(key);
-        items.push({
-          trigger: '/',
-          name: skill.name,
-          command: `/${skill.name}`,
-          description: skill.description,
-          source: skill.source,
-        });
+      if (!codex) {
+        const command = { ...skill, trigger: '/' as const, command: `/${skill.name}` };
+        if (!slashSeen.has(key)) {
+          items.push(command);
+        } else if (claude) {
+          // A personal or project skill can replace a Claude built-in.
+          const index = items.findIndex(item => item.name.toLowerCase() === key);
+          items[index] = command;
+        }
       }
-    }
-
-    // Expose discovered skills under '$' (native Codex CLI skill trigger, also usable in other agents)
-    for (const skill of sortedSkills) {
-      items.push({
-        trigger: '$',
-        name: skill.name,
-        command: `$${skill.name}`,
-        description: skill.description,
-        source: skill.source,
-      });
+      if (!claude) {
+        items.push({ ...skill, trigger: '$', command: `$${skill.name}` });
+      }
     }
   }
 

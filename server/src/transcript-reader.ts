@@ -928,6 +928,39 @@ export function summarizeToolCall(name: string, rawInput: unknown): string {
   return name;
 }
 
+function applyClaudeTaskNotification(
+  state: ClaudeParseState,
+  entry: Record<string, unknown>,
+  raw: string,
+  timestamp?: string,
+): boolean {
+  // Claude stores background results as user turns. Pasted XML is still user input.
+  if (entry.turnOrigin !== 'task_notification' && asRecord(entry.origin)?.kind !== 'task-notification' &&
+      entry.promptSource !== 'system') return false;
+  const text = raw.trim();
+  if (!text.startsWith('<task-notification>') || !text.endsWith('</task-notification>')) return false;
+
+  const toolId = text.match(/<tool-use-id>([^<]+)<\/tool-use-id>/)?.[1].trim();
+  const status = text.match(/<status>([^<]+)<\/status>/)?.[1].trim();
+  const summary = text.match(/<summary>([\s\S]*?)<\/summary>/)?.[1].trim() || `Background task ${status || 'update'}`;
+  const details = text.match(/<result>([\s\S]*?)<\/result>/)?.[1].trim();
+  const output = truncateText(details ? `${summary}\n\n${details}` : summary, MAX_TOOL_OUTPUT_CHARS);
+  const tool = toolId ? state.toolCallsById.get(toolId) : undefined;
+  const result = status === 'running' ? 'running' : status === 'completed' ? 'done' : 'error';
+  if (tool && state.messages.slice(-MAX_MESSAGES).some(message => message.tools?.includes(tool))) {
+    tool.status = result;
+    tool.output = output;
+  } else {
+    // The launch can be outside the retained transcript window.
+    const id = typeof entry.uuid === 'string' ? entry.uuid : `task-${++state.seq}`;
+    state.messages.push({
+      id, role: 'assistant', text: '', timestamp,
+      tools: [{ id: toolId || id, name: 'Task', summary: collapseOneLine(summary), status: result, output }],
+    });
+  }
+  return true;
+}
+
 function stripClaudeUserNoise(raw: string): string {
   let text = raw;
   // Remove <system-reminder>...</system-reminder> blocks
@@ -1490,6 +1523,7 @@ function applyClaudeJsonlLine(state: ClaudeParseState, rawLine: string): void {
   if (type === 'user') {
     const content = messageObj.content;
     if (typeof content === 'string') {
+      if (applyClaudeTaskNotification(state, entry, content, timestamp)) return;
       const localStdout = extractClaudeLocalCommandStdout(content);
       if (localStdout) {
         applyClaudeSettingsCommandOutput(state.settings, localStdout);
@@ -1528,6 +1562,7 @@ function applyClaudeJsonlLine(state: ClaudeParseState, rawLine: string): void {
             target.status = rec.is_error === true ? 'error' : 'done';
           }
         } else if (rec.type === 'text' && typeof rec.text === 'string') {
+          if (applyClaudeTaskNotification(state, entry, rec.text, timestamp)) continue;
           const localStdout = extractClaudeLocalCommandStdout(rec.text);
           if (localStdout) {
             applyClaudeSettingsCommandOutput(state.settings, localStdout);

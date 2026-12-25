@@ -4579,6 +4579,37 @@ describe('OpenCode and Pi: a new session never shows the previous one', () => {
   });
 });
 
+describe('Claude background tasks', () => {
+  const xml = (status: string) =>
+    `<task-notification><tool-use-id>job</tool-use-id><output-file>temp.output</output-file>` +
+    `<status>${status}</status><summary>Build ${status}</summary></task-notification>`;
+  const parse = (...entries: object[]) => parseClaudeJsonlContent(
+    entries.map(entry => JSON.stringify(entry)).join('\n'), 'background', Date.now(),
+  ).transcript.messages;
+
+  it('updates the launch step without starting a user turn', () => {
+    const messages = parse(
+      { type: 'assistant', message: { id: 'start', content: [
+        { type: 'tool_use', id: 'job', name: 'Bash', input: { description: 'Build' } },
+      ] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'job', content: 'Started' }] } },
+      { type: 'user', origin: { kind: 'task-notification' }, message: { content: xml('completed') } },
+    );
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].tools?.[0].status, 'done');
+    assert.equal(messages[0].tools?.[0].output, 'Build completed');
+  });
+
+  it('surfaces failures without a retained launch and keeps identical pasted XML', () => {
+    const message = { content: [{ type: 'text', text: xml('failed') }] };
+    const messages = parse({ type: 'user', turnOrigin: 'task_notification', message }, { type: 'user', message });
+    assert.equal(messages[0].role, 'assistant');
+    assert.equal(messages[0].tools?.[0].status, 'error');
+    assert.equal(messages[0].tools?.[0].output, 'Build failed');
+    assert.equal(messages[1].text, xml('failed'));
+  });
+});
+
 describe('model and reasoning effort in chats', () => {
   const ts = '2026-12-18T10:00:00Z';
   const replyMeta = (chat: ChatTranscript) =>

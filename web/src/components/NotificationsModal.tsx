@@ -210,7 +210,9 @@ export function NotificationsModal({ open, onClose, push }: NotificationsModalPr
                 <p className="mt-0.5 text-xs leading-relaxed text-muted">
                   {push.fallbackOnly && push.isActive
                     ? 'In-tab browser alerts active (Web Push unavailable on this browser)'
-                    : 'Receive lock-screen & background alerts on this device'}
+                    : push.isIos && !push.needsHomeScreenInstall
+                      ? 'For quiet alerts, turn off Sounds and keep Badges on in Settings → Notifications → Herdr.'
+                      : 'Receive lock-screen & background alerts on this device'}
                 </p>
               </div>
               <ToggleSwitch

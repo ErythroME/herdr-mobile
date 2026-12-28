@@ -392,8 +392,10 @@ export function App() {
         !document.hidden || Notification.permission !== 'granted') return;
     const blocked = notice.status === 'blocked';
     if (!(blocked ? push.prefs.notifyBlocked : push.prefs.notifyDone)) return;
+    void navigator.setAppBadge?.().catch(() => {});
     try {
       const notification = new Notification(blocked ? 'Herdr · Input needed' : 'Herdr · Done', {
+        silent: true,
         body: notice.title, icon: '/herdr-192.png', tag: 'herdr-' + notice.machineId + '-' + notice.paneId,
       });
       notification.onclick = () => {
@@ -879,11 +881,9 @@ export function App() {
 
     const handleWake = () => {
       if (document.visibilityState === 'visible') {
+        void navigator.clearAppBadge?.().catch(() => {});
         scheduleConsumePendingNav();
       }
-    };
-    const handleFocus = () => {
-      scheduleConsumePendingNav();
     };
 
     if (hasSw) {
@@ -893,9 +893,10 @@ export function App() {
         .catch(() => {});
     }
 
+    if (document.visibilityState === 'visible') void navigator.clearAppBadge?.().catch(() => {});
     document.addEventListener('visibilitychange', handleWake);
-    window.addEventListener('focus', handleFocus);
-    window.addEventListener('pageshow', handleFocus);
+    window.addEventListener('focus', handleWake);
+    window.addEventListener('pageshow', handleWake);
 
     return () => {
       for (const t of wakeTimers) {
@@ -908,8 +909,8 @@ export function App() {
         bc.close();
       }
       document.removeEventListener('visibilitychange', handleWake);
-      window.removeEventListener('focus', handleFocus);
-      window.removeEventListener('pageshow', handleFocus);
+      window.removeEventListener('focus', handleWake);
+      window.removeEventListener('pageshow', handleWake);
     };
   }, [consumePendingNavCache, clearPendingNavCache]);
 

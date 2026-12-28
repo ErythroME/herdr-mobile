@@ -89,20 +89,29 @@ self.addEventListener('push', (event) => {
   const machineId = typeof data.machineId === 'string' ? data.machineId : undefined;
   const paneId = typeof data.paneId === 'string' ? data.paneId : undefined;
 
-  event.waitUntil(
+  const badge = self.navigator.setAppBadge && data.status !== 'test'
+    ? self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+        if (!windows.some((client) => client.visibilityState === 'visible')) {
+          return self.navigator.setAppBadge();
+        }
+      }).catch(() => {})
+    : undefined;
+
+  event.waitUntil(Promise.all([
+    badge,
     self.registration.showNotification(title, {
       body,
       icon: '/herdr-192.png',
       badge: '/icon.svg',
       tag,
-      renotify: true,
+      silent: true,
       data: {
         url,
         machineId,
         paneId,
       },
     })
-  );
+  ]));
 });
 
 self.addEventListener('notificationclick', (event) => {

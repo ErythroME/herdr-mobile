@@ -43,6 +43,7 @@ import {
 } from './pane-stream.js';
 import { PtyManager } from './pty-manager.js';
 import { createRequestGuard, parseHostList, parsePortList } from './request-guard.js';
+import { automaticWorkspaceId } from './session-workspace.js';
 import {
   PushError,
   PushManager,
@@ -565,6 +566,15 @@ function parsePushPreferencesPatch(raw: unknown): Partial<PushPreferences> {
   if (typeof obj.notifyBlocked === 'boolean') patch.notifyBlocked = obj.notifyBlocked;
   if (typeof obj.notifyDone === 'boolean') patch.notifyDone = obj.notifyDone;
   return patch;
+}
+
+async function resolveTabWorkspace(client: IHerdrClient, requested: unknown, cwd?: string) {
+  const { workspaces, panes } = await client.getSnapshot();
+  if (requested != null) {
+    const id = typeof requested === 'string' ? requested.trim() : '';
+    return id && workspaces.some(ws => (ws.workspace_id ?? ws.id) === id) ? id : undefined;
+  }
+  return automaticWorkspaceId(workspaces, panes, cwd);
 }
 
 function normalizePathKey(p: string): string {
@@ -2758,9 +2768,6 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
         const rawMode = typeof body.mode === 'string' ? body.mode : 'tab';
         const mode: 'tab' | 'workspace' | 'split' =
           rawMode === 'workspace' || rawMode === 'split' ? rawMode : 'tab';
-        const workspaceIdInput = typeof body.workspaceId === 'string' && body.workspaceId.trim()
-          ? body.workspaceId.trim()
-          : undefined;
         const targetPaneId = typeof body.targetPaneId === 'string' && body.targetPaneId.trim()
           ? body.targetPaneId.trim()
           : undefined;
@@ -2791,7 +2798,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           return;
         }
 
-        let workspaceId: string | null = workspaceIdInput ?? null;
+        let workspaceId: string | null = null;
         let tabId: string | null = null;
         let paneId: string | null = null;
 
@@ -2799,7 +2806,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           const result = await client.createWorkspace({
             cwd,
             label,
-            focus: true,
+            focus: false,
           });
           workspaceId = result.workspaceId;
           tabId = result.tabId;
@@ -2808,16 +2815,21 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
           const result = await client.splitPane(targetPaneId!, {
             direction,
             cwd,
-            focus: true,
+            focus: false,
           });
           paneId = result.paneId;
         } else {
+          workspaceId = await resolveTabWorkspace(client, body.workspaceId, cwd) ?? null;
+          if (!workspaceId) {
+            sendJson(res, 409, { error: 'Choose an available workspace or create a new one.' });
+            return;
+          }
           // Keep unnamed tabs eligible for Herdr's automatic title plugins.
           const result = await client.createTab({
-            workspace_id: workspaceIdInput,
+            workspace_id: workspaceId,
             cwd,
             label,
-            focus: true,
+            focus: false,
           });
           tabId = result.tabId;
           paneId = result.paneId;
@@ -2872,11 +2884,17 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
       if (method === 'POST' && pathname === '/api/tab/create') {
         const body = await readJsonBody(req);
         const { machine, client } = await resolveMachineClient(extractRequestedMachineId(url, body));
+        const cwd = typeof body.cwd === 'string' ? body.cwd : undefined;
+        const workspaceId = await resolveTabWorkspace(client, body.workspaceId, cwd);
+        if (!workspaceId) {
+          sendJson(res, 409, { error: 'Choose an available workspace or create a new one.' });
+          return;
+        }
         const result = await client.createTab({
-          workspace_id: typeof body.workspaceId === 'string' ? body.workspaceId : undefined,
-          cwd: typeof body.cwd === 'string' ? body.cwd : undefined,
+          workspace_id: workspaceId,
+          cwd,
           label: typeof body.label === 'string' ? body.label : undefined,
-          focus: typeof body.focus === 'boolean' ? body.focus : undefined,
+          focus: body.focus === true,
         });
         scheduleSnapshotBroadcast(machine.id);
         sendJson(res, 200, { ok: true, tabId: result.tabId, paneId: result.paneId });
@@ -2889,7 +2907,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
         const result = await client.createWorkspace({
           cwd: typeof body.cwd === 'string' ? body.cwd : undefined,
           label: typeof body.label === 'string' ? body.label : undefined,
-          focus: typeof body.focus === 'boolean' ? body.focus : undefined,
+          focus: body.focus === true,
         });
         scheduleSnapshotBroadcast(machine.id);
         sendJson(res, 200, {

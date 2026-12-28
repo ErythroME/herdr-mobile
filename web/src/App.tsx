@@ -1837,6 +1837,7 @@ export function App() {
         machineLabel={activeMachineLabel}
         activePane={activePane}
         workspaces={snapshot?.workspaces ?? []}
+        panes={snapshot?.panes ?? []}
         defaultWorkspaceId={newModalWorkspaceId}
         onClose={() => {
           setNewModalOpen(false);

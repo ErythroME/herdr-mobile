@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDesktopControls } from '../hooks/useDesktopControls';
+import { automaticWorkspaceId, folderKey } from '../../../server/src/session-workspace';
 import { api } from '../api';
 import type {
   AgentDescriptor,
@@ -28,6 +29,7 @@ interface NewSessionModalProps {
   machineLabel: string;
   activePane: PaneInfo | null;
   workspaces: WorkspaceInfo[];
+  panes: PaneInfo[];
   defaultWorkspaceId?: string | null;
   onClose: () => void;
   onCreated: (paneId?: string, agentKind?: CreateSessionAgentKind) => void;
@@ -130,6 +132,7 @@ export function NewSessionModal({
   machineLabel,
   activePane,
   workspaces,
+  panes,
   defaultWorkspaceId,
   onClose,
   onCreated,
@@ -144,7 +147,7 @@ export function NewSessionModal({
   const [placement, setMode] = useState<PlacementMode>('tab');
   const mode = !desktopControls && placement === 'split' ? 'tab' : placement;
   const [splitDirection, setSplitDirection] = useState<'right' | 'down'>('right');
-  const [workspaceId, setWorkspaceId] = useState<string>('');
+  const [explicitWorkspaceId, setExplicitWorkspaceId] = useState('');
   const [cwd, setCwd] = useState('');
   const [label, setLabel] = useState('');
   const [argsByAgent, setArgsByAgent] = useState(DEFAULT_ARGS);
@@ -156,22 +159,22 @@ export function NewSessionModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Keep latest activePane/workspaces in a ref so periodic live snapshot refreshes
-  // never reset the user's selected folder, label, or form inputs while the modal is open.
-  const latestRef = useRef({ activePane, workspaces, defaultWorkspaceId });
-  latestRef.current = { activePane, workspaces, defaultWorkspaceId };
+  // Initialize once per opening. Live snapshots must not reset the form.
+  const latestRef = useRef({ panes, workspaces, defaultWorkspaceId });
+  latestRef.current = { panes, workspaces, defaultWorkspaceId };
 
   useEffect(() => {
     if (!open) return;
     const {
-      activePane: currentPane,
+      panes: currentPanes,
       workspaces: currentWorkspaces,
-      defaultWorkspaceId: initialWorkspaceId,
+      defaultWorkspaceId: requestedId,
     } = latestRef.current;
-    const initialCwd = currentPane?.cwd ?? '';
+    const initialId = requestedId || automaticWorkspaceId(currentWorkspaces, currentPanes);
+    const initialCwd = currentPanes.find(p => p.workspace_id === initialId && p.cwd)?.cwd ?? '';
 
     setError(null);
-    setMode(currentWorkspaces.length === 0 ? 'workspace' : 'tab');
+    setMode(initialId ? 'tab' : 'workspace');
     setCwd(initialCwd);
     setLabel('');
     setArgsByAgent(DEFAULT_ARGS);
@@ -180,9 +183,8 @@ export function NewSessionModal({
     setAgentFilter('');
     setUseCustomAgent(false);
     setCustomCommand('');
-    setWorkspaceId(
-      initialWorkspaceId || currentPane?.workspace_id || currentWorkspaces[0]?.workspace_id || ''
-    );
+    setExplicitWorkspaceId(requestedId ?? '');
+    setFolders([]);
 
     let cancelled = false;
     setLoadingFolders(true);
@@ -192,12 +194,7 @@ export function NewSessionModal({
       .getFolders(machineId)
       .then((res) => {
         if (cancelled) return;
-        const list = Array.isArray(res?.folders) ? res.folders : [];
-        setFolders(list);
-        if (!initialCwd && list.length > 0) {
-          const active = list.find((f) => f.active) ?? list[0];
-          setCwd((cur) => cur || active.path);
-        }
+        setFolders(Array.isArray(res?.folders) ? res.folders : []);
       })
       .catch(() => {
         if (!cancelled) setFolders([]);
@@ -252,12 +249,12 @@ export function NewSessionModal({
     const seen = new Set<string>();
     const list: FolderEntry[] = [];
     for (const f of folders) {
-      const norm = f.path.trim();
-      if (!norm || seen.has(norm.toLowerCase())) continue;
-      seen.add(norm.toLowerCase());
+      const norm = folderKey(f.path);
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
       list.push(f);
     }
-    if (activePane?.cwd && !seen.has(activePane.cwd.trim().toLowerCase())) {
+    if (activePane?.cwd && !seen.has(folderKey(activePane.cwd))) {
       list.unshift({
         path: activePane.cwd,
         name: basenamePath(activePane.cwd) || activePane.cwd,
@@ -270,11 +267,16 @@ export function NewSessionModal({
   const swipe = useSwipeBack(submitting ? undefined : onClose);
   if (!open) return null;
 
-  const targetWorkspace = workspaces.find((ws) => ws.workspace_id === workspaceId);
+  const automaticId = automaticWorkspaceId(workspaces, panes, cwd);
+  const automatic = workspaces.find(ws => ws.workspace_id === automaticId);
+  const targetWorkspace = explicitWorkspaceId
+    ? workspaces.find(ws => ws.workspace_id === explicitWorkspaceId)
+    : automatic;
+  const needsWorkspace = mode === 'tab' && !targetWorkspace;
   const placementLabel = mode === 'workspace' ? 'New workspace'
     : mode === 'split' ? (splitDirection === 'right' ? 'Split right' : 'Split down')
-    : targetWorkspace && workspaces.length > 1 ? `New tab in ${targetWorkspace.label || targetWorkspace.number}`
-    : 'New tab';
+    : targetWorkspace ? `New tab in ${targetWorkspace.label || targetWorkspace.number}`
+    : 'Choose a workspace';
   const trimmedCustom = customCommand.trim();
   const effectiveAgentKind = useCustomAgent ? trimmedCustom : agentKind;
   const argsKey = effectiveAgentKind.toLowerCase();
@@ -305,7 +307,7 @@ export function NewSessionModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || !effectiveAgentKind) return;
+    if (submitting || !effectiveAgentKind || needsWorkspace) return;
     setSubmitting(true);
     setError(null);
 
@@ -321,7 +323,7 @@ export function NewSessionModal({
       const res = await api.createSession({
         machine: machineId,
         mode,
-        workspaceId: mode === 'tab' ? workspaceId || undefined : undefined,
+        workspaceId: mode === 'tab' ? targetWorkspace?.workspace_id : undefined,
         targetPaneId: mode === 'split' ? activePane?.pane_id : undefined,
         direction: mode === 'split' ? splitDirection : undefined,
         cwd: cwd.trim() || undefined,
@@ -592,7 +594,7 @@ export function NewSessionModal({
               {folderChips.length > 0 && (
                 <div className="no-scrollbar mb-2 -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 py-0.5">
                   {folderChips.map((folder) => {
-                    const isSelected = cwd.trim().toLowerCase() === folder.path.trim().toLowerCase();
+                    const isSelected = folderKey(cwd) === folderKey(folder.path);
                     return (
                       <button
                         key={folder.path}
@@ -647,7 +649,7 @@ export function NewSessionModal({
                 <div className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl border border-line bg-subtle p-1">
                   {(
                     [
-                      { id: 'tab', label: 'New Tab' },
+                      { id: 'tab', label: 'New Tab', disabled: !workspaces.length },
                       { id: 'workspace', label: 'New Workspace' },
                       { id: 'split', label: 'Split', disabled: !activePane },
                     ] as const
@@ -701,13 +703,19 @@ export function NewSessionModal({
                   </div>
                 )}
 
-                {mode === 'tab' && workspaces.length > 1 && (
+                {mode === 'tab' && (workspaces.length > 1 || needsWorkspace || !automatic) && (
                   <select
-                    value={workspaceId}
-                    onChange={(e) => setWorkspaceId(e.target.value)}
+                    value={explicitWorkspaceId}
+                    onChange={(e) => setExplicitWorkspaceId(e.target.value)}
                     aria-label="Target workspace"
                     className="h-11 w-full rounded-xl border border-line bg-subtle px-3 text-[16px] text-ink focus:border-zinc-300 focus:outline-none sm:h-10 sm:text-[13px]"
                   >
+                    <option value="" disabled={!automatic}>
+                      {automatic ? `Automatic: ${automatic.label || automatic.number}` : 'Choose a workspace'}
+                    </option>
+                    {explicitWorkspaceId && !targetWorkspace && (
+                      <option value={explicitWorkspaceId} disabled>Workspace unavailable</option>
+                    )}
                     {workspaces.map((ws) => (
                       <option key={ws.workspace_id} value={ws.workspace_id}>
                         {ws.label || `Workspace ${ws.number}`}
@@ -757,7 +765,7 @@ export function NewSessionModal({
           <div className="shrink-0 border-t border-line bg-white px-5 py-3 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
             <button
               type="submit"
-              disabled={submitting || !effectiveAgentKind}
+              disabled={submitting || !effectiveAgentKind || needsWorkspace}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-[15px] font-semibold text-white shadow-sm transition-all hover:bg-emerald-900 active:scale-[0.99] disabled:opacity-50"
             >
               {submitting && <Loader2 className="h-4.5 w-4.5 animate-spin" />}

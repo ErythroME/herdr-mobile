@@ -308,20 +308,20 @@ class MockHerdrClient extends EventEmitter {
     }
     const id = `p-new-${this.snapshot.panes.length + 1}`;
     const tabId = `t-new-${this.snapshot.tabs.length + 1}`;
-    const wsId = opts.workspace_id || this.snapshot.workspaces[0]?.workspace_id || 'ws-1';
+    const wsId = opts.workspace_id || this.snapshot.focused_workspace_id || this.snapshot.workspaces[0]?.workspace_id;
     this.snapshot.tabs.push({
       tab_id: tabId,
       workspace_id: wsId,
       number: this.snapshot.tabs.length + 1,
       label: opts.label || 'new-tab',
-      focused: true,
+      focused: opts.focus ?? true,
       pane_count: 1,
     });
     this.snapshot.panes.push({
       pane_id: id,
       workspace_id: wsId,
       tab_id: tabId,
-      focused: true,
+      focused: opts.focus ?? true,
       cwd: opts.cwd || '',
       agent_status: 'idle',
     });
@@ -1454,6 +1454,105 @@ async function runSuite3(browser) {
     await page.route('**/api/pane/p-new/prompt*', route => route.fulfill({ json: { ok: true } }));
     const [sent] = await Promise.all([page.waitForRequest('**/api/pane/p-new/prompt*'), send.click()]);
     assert.equal(sent.postDataJSON().text, 'Keep this draft');
+    ctx.assertNoErrors();
+  } finally {
+    if (ctx) await ctx.context.close().catch(() => {});
+    if (app) await app.close().catch(() => {});
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mobile session placement with the desktop focused on an automation workspace
+// ---------------------------------------------------------------------------
+
+async function runWorkspacePlacement(browser) {
+  const tmpDir = makeTempDir('workspace-placement');
+  let app = null;
+  let ctx = null;
+  try {
+    const personal = ensureDir(path.join(tmpDir, 'personal'));
+    const project = ensureDir(path.join(tmpDir, 'project-src'));
+    const automation = ensureDir(path.join(tmpDir, 'automation'));
+    const client = new MockHerdrClient({
+      version: '0.9.1', protocol: 2,
+      focused_workspace_id: 'ws-auto', focused_tab_id: 't-auto', focused_pane_id: 'p-auto',
+      workspaces: [
+        { workspace_id: 'ws-home', number: 1, label: 'Personal', focused: false, pane_count: 1, tab_count: 1 },
+        { workspace_id: 'ws-auto', number: 2, label: 'WorkAgent', focused: true, pane_count: 1, tab_count: 1 },
+        { workspace_id: 'ws-project', number: 3, label: 'Project', focused: false, pane_count: 1, tab_count: 1 },
+      ],
+      tabs: [
+        { workspace_id: 'ws-auto', tab_id: 't-auto', number: 1, label: 'Bot', focused: true, pane_count: 1 },
+        { workspace_id: 'ws-home', tab_id: 't-home', number: 1, label: 'Notes', focused: false, pane_count: 1 },
+        { workspace_id: 'ws-project', tab_id: 't-project', number: 1, label: 'Docs', focused: false, pane_count: 1 },
+      ],
+      panes: [
+        { workspace_id: 'ws-auto', tab_id: 't-auto', pane_id: 'p-auto', focused: true, cwd: automation },
+        { workspace_id: 'ws-home', tab_id: 't-home', pane_id: 'p-home', focused: false, cwd: personal },
+        { workspace_id: 'ws-project', tab_id: 't-project', pane_id: 'p-project', focused: false, cwd: project },
+      ],
+      agents: [
+        { pane_id: 'p-auto', kind: 'codex', status: 'idle' },
+        { pane_id: 'p-home', kind: 'codex', status: 'idle' },
+        { pane_id: 'p-project', kind: 'codex', status: 'idle' },
+      ],
+    });
+    const srv = await startIsolatedServer(tmpDir, { herdrClient: client });
+    app = srv.app;
+    ctx = await createTrackedContext(browser);
+    const page = await ctx.newPage();
+    await page.goto(srv.baseUrl, { waitUntil: 'networkidle' });
+    const open = page.locator('aside header button[aria-label="New Session"]');
+    const modal = page.getByRole('dialog', { name: 'New session' });
+    const folder = modal.locator('summary', { hasText: 'Folder' });
+    const more = modal.locator('summary', { hasText: 'More options' });
+    const target = modal.getByLabel('Target workspace');
+    const launch = async (workspaceId, cwd) => {
+      await more.click();
+      const title = `Launch in ${workspaceId}`;
+      await modal.getByLabel('Session name').fill(title);
+      const [request] = await Promise.all([
+        page.waitForRequest('**/api/session/create'),
+        modal.getByRole('button', { name: 'Launch Codex CLI' }).click(),
+      ]);
+      assert.equal(request.postDataJSON().workspaceId, workspaceId);
+      await modal.waitFor({ state: 'hidden' });
+      await page.locator('main header h2', { hasText: title }).waitFor();
+      const opts = client.calls.findLast(c => c.method === 'createTab').args[0];
+      assert.equal(opts.workspace_id, workspaceId);
+      assert.equal(opts.cwd, cwd);
+      assert.equal(opts.focus, false);
+      assert.ok(!client.calls.some(c => c.method === 'focusPane'));
+      await page.getByRole('button', { name: 'Back to sessions' }).click();
+    };
+
+    await open.click();
+    await more.getByText('New tab in Personal').waitFor();
+    assert.equal(await modal.getByLabel('Folder path').inputValue(), personal);
+    await folder.click();
+    await modal.getByRole('button', { name: 'project-src', exact: true }).click();
+    await more.getByText('New tab in Project').waitFor();
+    await modal.getByRole('button', { name: 'personal', exact: true }).click();
+    await launch('ws-home', personal);
+
+    await open.click();
+    await folder.click();
+    await modal.getByLabel('Folder path').fill(project);
+    await launch('ws-project', project);
+
+    await open.click();
+    await more.click();
+    await target.selectOption('ws-auto');
+    await folder.click();
+    await modal.getByLabel('Folder path').fill(project);
+    await more.getByText('New tab in WorkAgent').waitFor();
+    await launch('ws-auto', project);
+
+    await page.getByRole('button', { name: 'New session in Project' }).click();
+    await more.click();
+    assert.equal(await target.inputValue(), 'ws-project');
+    await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
     ctx.assertNoErrors();
   } finally {
     if (ctx) await ctx.context.close().catch(() => {});
@@ -5404,6 +5503,10 @@ const SUITES = [
   {
     name: 'Auth Gate, Interactive Panel Edge Cases (AskUserQuestion/Approval/320px), Composer/Markdown/Error Regressions, & Layout/ARIA',
     run: runSuite12,
+  },
+  {
+    name: 'Mobile session placement by folder and explicit workspace without desktop focus (390x844)',
+    run: runWorkspacePlacement,
   },
 ];
 

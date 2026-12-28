@@ -4849,6 +4849,65 @@ describe('1-tap session creation and folder picker APIs', () => {
     }
   });
 
+  it('routes new tabs by folder or explicit workspace independently of desktop focus', async () => {
+    const mock = new MockHerdrClient();
+    mock.snapshot.focused_workspace_id = 'auto';
+    mock.snapshot.workspaces = [
+      { workspace_id: 'auto', number: 2, label: 'WorkAgent', focused: true },
+      { workspace_id: 'dev', number: 3, label: 'WorkAgent 开发' },
+      { workspace_id: 'project', number: 4, label: 'Project' },
+      { workspace_id: 'personal', number: 1, label: 'Personal' },
+    ];
+    mock.snapshot.panes = [
+      { workspace_id: 'auto', cwd: 'C:\\Users\\example' },
+      { workspace_id: 'dev', cwd: 'C:\\automation' },
+      { workspace_id: 'project', cwd: 'Q:\\src\\Project' },
+      { workspace_id: 'project', cwd: '/remote/repo' },
+      { workspace_id: 'personal', cwd: 'C:\\Users\\example' },
+    ];
+    const app = createTestAppServer({ port: 0, herdrClient: mock, autoConnectHerdr: false });
+    const { port } = await app.start();
+    const create = (cwd?: string, workspaceId?: string, endpoint = 'session') =>
+      fetch('http://127.0.0.1:' + port + '/api/' + endpoint + '/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cwd, workspaceId }),
+      });
+    try {
+      for (const [cwd, requested, expected] of [
+        ['C:\\Users\\example', undefined, 'personal'],
+        ['q:/SRC/project/', undefined, 'project'],
+        ['/remote/repo/', undefined, 'project'],
+        ['/remote/Repo', undefined, 'personal'],
+        ['C:\\automation', undefined, 'personal'],
+        [undefined, undefined, 'personal'],
+        ['Q:\\src\\Project', 'auto', 'auto'],
+      ]) {
+        mock.calls = [];
+        const res = await create(cwd, requested);
+        assert.equal(res.status, 200);
+        assert.equal((await res.json()).workspaceId, expected);
+        const tab = mock.calls.find(c => c.method === 'createTab');
+        assert.deepEqual(tab?.args[0], { workspace_id: expected, cwd, label: undefined, focus: false });
+        assert.ok(!mock.calls.some(c => c.method === 'focusPane'));
+      }
+      mock.calls = [];
+      const tab = await create('Q:\\src\\Project', undefined, 'tab');
+      assert.equal(tab.status, 200);
+      assert.deepEqual(mock.calls.find(c => c.method === 'createTab')?.args[0], {
+        workspace_id: 'project', cwd: 'Q:\\src\\Project', label: undefined, focus: false,
+      });
+
+      mock.calls = [];
+      assert.equal((await create(undefined, 'removed')).status, 409);
+      mock.snapshot.workspaces = mock.snapshot.workspaces.slice(0, 2);
+      assert.equal((await create('C:\\automation')).status, 409);
+      assert.ok(!mock.calls.some(c => c.method === 'createTab'));
+    } finally {
+      await app.close();
+    }
+  });
+
   it('creates tab/workspace/split sessions via POST /api/session/create and checks agent startup', async () => {
     const mock = new MockHerdrClient();
     const app = createTestAppServer({
@@ -4889,7 +4948,7 @@ describe('1-tap session creation and folder picker APIs', () => {
         workspace_id: 'ws-1',
         cwd: 'Q:\\src\\herdr-web',
         label: undefined,
-        focus: true,
+        focus: false,
       });
 
       const startCall = mock.calls.find((c) => c.method === 'startAgent');
@@ -4916,6 +4975,7 @@ describe('1-tap session creation and folder picker APIs', () => {
       });
       mock.failStartAgentWith = null;
       assert.equal(wsRes.status, 409);
+      assert.equal((mock.calls.find(c => c.method === 'createWorkspace')?.args[0] as WorkspaceCreateOptions).focus, false);
       assert.ok(mock.calls.some(c => c.method === 'startAgent'));
       assert.ok(!mock.calls.some(c => ['sendInput', 'sendText', 'sendKeys'].includes(c.method)));
 
@@ -4948,6 +5008,7 @@ describe('1-tap session creation and folder picker APIs', () => {
         }),
       });
       assert.equal(splitRes.status, 200);
+      assert.equal((mock.calls.find(c => c.method === 'splitPane')?.args[1] as PaneSplitOptions).focus, false);
       assert.deepEqual(await splitRes.json(), {
         ok: true,
         workspaceId: null,

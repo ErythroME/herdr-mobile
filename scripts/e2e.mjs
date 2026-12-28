@@ -3066,7 +3066,8 @@ async function runSuite6(browser) {
       setCodexStatus('working');
       await working;
       const preview = main2.getByTestId('codex-reply-preview');
-      const paintReply = text => setScreen('› hello codex\n• ' + text + '\n\nWorking (3s • esc to interrupt)\n› Ask Codex to do anything');
+      const paintReply = text => setScreen('› hello codex\n• ' + text +
+        '\n\n  1 background terminal running · /ps to view · /stop all\n\n› Ask Codex to do anything\n  esc to interrupt');
       const firstFrame = (await liveSocket).waitForEvent('framereceived', ({ payload }) =>
         JSON.parse(String(payload)).clean?.includes('Streaming first'));
       paintReply('Streaming first');

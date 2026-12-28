@@ -1034,9 +1034,13 @@ function codexReplyTail(screen: string): string {
   const lines = screen.split(/\r?\n/);
   let end = lines.length;
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (/esc to interrupt\s*\)/i.test(lines[i])) { end = i; break; }
+    if (/^\s*\d+ background terminals?\b.*\/ps\b/i.test(lines[i]) || /esc to interrupt\s*\)/i.test(lines[i])) {
+      end = i;
+      continue;
+    }
     if (/^•\s+/.test(lines[i])) break;
     if (/^›(?:\s|$)/.test(lines[i])) end = i;
+    else if (/^\S/.test(lines[i]) && i < end && end < lines.length) break;
   }
   for (let i = end - 1; i >= 0; i--) {
     const line = lines[i];

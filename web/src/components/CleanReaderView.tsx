@@ -1028,53 +1028,6 @@ function duration(ms: number) {
   return Math.floor(seconds / 3600) + 'h ' + Math.floor(seconds / 60) % 60 + 'm';
 }
 
-// The terminal can paint a reply before Codex saves it. Only consider the last
-// assistant block, never a command, tool output, queued input or status footer.
-function codexReplyTail(screen: string): string {
-  const lines = screen.split(/\r?\n/);
-  let end = lines.length;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (/^\s*\d+ background terminals?\b.*\/ps\b/i.test(lines[i]) || /esc to interrupt\s*\)/i.test(lines[i])) {
-      end = i;
-      continue;
-    }
-    if (/^•\s+/.test(lines[i])) break;
-    if (/^›(?:\s|$)/.test(lines[i])) end = i;
-    else if (/^\S/.test(lines[i]) && i < end && end < lines.length) break;
-  }
-  for (let i = end - 1; i >= 0; i--) {
-    const line = lines[i];
-    if (/^•\s+/.test(line)) {
-      const first = line.slice(2).trim();
-      if (/^(?:Ran|Called|Explored|Edited|Working|Worked for|Waiting for|Messages to be submitted|Queued follow-up inputs)\b/i.test(first)) return '';
-      return [first, ...lines.slice(i + 1, end).map(row => row.replace(/^  /, ''))].join('\n').trim();
-    }
-    if (line.trim() && (!/^  /.test(line) || /^\s*[▸└│─]/.test(line))) return '';
-  }
-  return '';
-}
-
-function CodexReplyPreview({ screen, fontSize }: { screen: string; fontSize: number }) {
-  const text = codexReplyTail(screen);
-  // A stationary bullet can be an old answer. Require growth across two
-  // screen updates and discard the preview as soon as the block changes.
-  const [previous, setPrevious] = useState(text);
-  const [growing, setGrowing] = useState(false);
-  if (previous !== text) {
-    setPrevious(text);
-    const before = previous.replace(/\s/g, '');
-    const after = text.replace(/\s/g, '');
-    setGrowing(before.length > 0 && after.length > before.length && after.startsWith(before));
-  }
-  if (!growing) return null;
-  return (
-    <div data-testid="codex-reply-preview" className="whitespace-pre-wrap break-words leading-relaxed text-body"
-      style={{ fontSize }}>
-      {text}
-    </div>
-  );
-}
-
 function LiveActivity({ chat, connected }: { chat: ChatTranscript; connected: boolean }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -1389,10 +1342,9 @@ export function CleanReaderView({
     }
     return changes;
   }, [chat?.messages, desktopControls]);
-  const isBlocked = pane.agent_status === 'blocked';
-  // Herdr can still report the previous reply as done while Codex is writing the next one.
   const isWorking = pane.agent_status === 'working' ||
-    (!chatIsCached && !isBlocked && chat?.turn?.state === 'running');
+    (!chatIsCached && pane.agent_status === 'idle' && chat?.turn?.state === 'running');
+  const isBlocked = pane.agent_status === 'blocked';
   const liveTerminalErrors = useMemo(
     () => (isAiAgent ? extractLiveTerminalErrors(clean) : []),
     [isAiAgent, clean]
@@ -1654,12 +1606,6 @@ export function CleanReaderView({
                 </div>
               );
             })}
-
-            {connected && chat.source === 'codex' && isWorking && !chatIsCached && !queued &&
-              !interactivePanel && !hasQuestion && !followUp && !unshownTerminalErrors.length && (
-                <CodexReplyPreview key={JSON.stringify([chat.sessionId, chat.messages.at(-1)?.id, chat.messages.at(-1)?.text.length])}
-                  screen={clean} fontSize={readerFontPx} />
-              )}
 
             {/* Live /command output & interactive TUI menu card (e.g. /model, /status, /help) */}
             {interactivePanel && !pickerQuestion && (

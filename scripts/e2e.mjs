@@ -3015,6 +3015,7 @@ async function runSuite6(browser) {
     };
     const page2 = await ctx.newPage();
     try {
+      const liveSocket = page2.waitForEvent('websocket', ws => new URL(ws.url()).pathname === '/ws/herdr');
       await page2.goto(`${srv.baseUrl}/?machine=local&pane=p-codex`, { waitUntil: 'domcontentloaded' });
       const main2 = page2.locator('main');
       const cachedBadge = main2.getByTestId('chat-cached-badge');
@@ -3058,6 +3059,33 @@ async function runSuite6(browser) {
       await input.fill('next unsent edit');
       assert.ok(await sendButton.locator('svg.lucide-arrow-up').isVisible());
       assert.ok(await sendButton.isEnabled());
+
+      // A growing terminal reply appears before JSONL and is replaced by the saved Markdown.
+      const working = (await liveSocket).waitForEvent('framereceived', ({ payload }) =>
+        JSON.parse(String(payload)).snapshot?.panes?.some(p => p.pane_id === 'p-codex' && p.agent_status === 'working'));
+      setCodexStatus('working');
+      await working;
+      const preview = main2.getByTestId('codex-reply-preview');
+      const paintReply = text => setScreen('› hello codex\n• ' + text + '\n\nWorking (3s • esc to interrupt)\n› Ask Codex to do anything');
+      const firstFrame = (await liveSocket).waitForEvent('framereceived', ({ payload }) =>
+        JSON.parse(String(payload)).clean?.includes('Streaming first'));
+      paintReply('Streaming first');
+      await firstFrame;
+      assert.equal(await preview.count(), 0);
+      paintReply('Streaming first l');
+      await preview.waitFor({ timeout: 5000 });
+      paintReply('Streaming first line');
+      await waitFor(async () => (await preview.innerText()) === 'Streaming first line', { label: 'First line' });
+      paintReply('Streaming first line\n  and more');
+      await waitFor(async () => (await preview.innerText()).includes('and more'), { label: 'Growing reply' });
+      fs.appendFileSync(codexFile, JSON.stringify({
+        timestamp: new Date().toISOString(), type: 'response_item',
+        payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Streaming **first line** and more' }] },
+      }) + '\n');
+      await main2.locator('.md-content strong', { hasText: 'first line' }).waitFor({ timeout: 5000 });
+      assert.equal(await preview.count(), 0);
+      setScreen(codexVisible);
+      setCodexStatus('idle');
 
       // Only reports linked by an assistant message in this live session may be read.
       const reportPath = '/abcdefghijklmnopqrstuvwx12345678/';

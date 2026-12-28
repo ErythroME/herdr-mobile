@@ -64,6 +64,7 @@ import {
   readCodexTranscript,
   readPaneTranscript,
   readRemotePaneTranscript,
+  readerChat,
   type ChatTranscript,
   type TranscriptReaderOptions,
 } from './transcript-reader.js';
@@ -1475,7 +1476,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
       const clean = pane && codexPaneAgentName(pane) ? focusedCodexText(viewport) : viewport;
       // A leader menu covers the active tab. Do not paint a different chat mid-switch.
       if (pendingCodexActions.has(panePollerKey(state.machineId, state.paneId)) && /ctrl\+x\s*·/i.test(clean)) return;
-      const chat = await readTranscriptForMachine(machine, pane, clean);
+      const chat = readerChat(await readTranscriptForMachine(machine, pane, clean));
 
       if (state.disposed) return;
 
@@ -3052,7 +3053,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
             if (!markdown) sendJson(res, 404, { error: 'Report unavailable' });
             else sendJson(res, 200, { markdown });
           } else {
-            sendJson(res, 200, { chat });
+            sendJson(res, 200, { chat: readerChat(chat) });
           }
           return;
         }

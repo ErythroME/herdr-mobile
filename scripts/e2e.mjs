@@ -2651,30 +2651,21 @@ async function runSuite6(browser) {
     assert.ok(!codexDom.includes('HIDDEN_WRAPPER_JUNK'), 'Codex wrapper leaked');
     assert.ok(!codexDom.includes('OpenAI Codex (v0.1.0)'), 'Codex raw banner leaked');
 
-    // The finished turn's `exec` scripts show as the commands and edits they ran: the failing
-    // command stays in view, the rest fold into one line that opens to colored diffs.
+    // Routine tools stay out of the payload, but questions and failed commands remain usable.
+    const { chat } = await (await fetch(srv.baseUrl + '/api/pane/p-codex/messages')).json();
+    const tools = chat.messages.flatMap(message => message.tools ?? []);
+    assert.ok(tools.some(tool => tool.name === 'request_user_input_async'));
+    assert.ok(tools.some(tool => tool.status === 'error'));
+    assert.ok(tools.every(tool => tool.status === 'error' || tool.name === 'request_user_input_async'));
     assert.ok(!codexDom.includes('tools.exec_command'), 'Raw exec script leaked into a tool row');
     const failedRow = main.locator('button', { hasText: 'Shell · npm test -- --grep fold' });
     await failedRow.waitFor({ state: 'visible' });
-    const fold = main.getByTestId('tool-fold').first();
-    await fold.waitFor({ state: 'visible' });
-    assert.equal(await main.getByTestId('tool-fold').count(), 2, 'One summary per turn, including live steps');
-    assert.match(await fold.innerText(), /Ran 2 commands, 1 edit/);
-    assert.ok(!(await main.textContent()).includes('Shell · git status --short'), 'Folded steps must be hidden');
-    await fold.click();
-    await main.locator('button', { hasText: 'Shell · git status --short' }).waitFor({ state: 'visible' });
-    await main.locator('button', { hasText: 'Shell · Read README.md' }).waitFor({ state: 'visible' });
-    await main.locator('button', { hasText: 'Edit · app.ts' }).click();
-    const toolDiff = main.getByTestId('tool-diff');
-    await toolDiff.waitFor({ state: 'visible' });
-    const addedLine = toolDiff.locator('div', { hasText: /^\+const a = 2;$/ });
-    assert.match((await addedLine.getAttribute('class')) ?? '', /emerald/, 'Added diff line must be green');
+    assert.equal(await main.getByTestId('tool-fold').count(), 0);
+    assert.ok(!(await main.textContent()).includes('Shell · git status --short'));
     await failedRow.click();
     await main.locator('pre', { hasText: 'FOLD_FAILURE_DETAIL' }).waitFor({ state: 'visible' });
     assert.ok((await main.textContent()).includes('[exit code 1]'), 'Failed command shows its exit code');
 
-    const liveFold = main.getByTestId('tool-fold').last();
-    assert.equal(await liveFold.getAttribute('aria-expanded'), 'false');
     assert.ok(!(await main.innerText()).includes('live_work_step'));
     // Verify Codex request_user_input_async renders as a clickable structured question card
     const qCard = main.getByTestId('structured-question-card');
@@ -2964,21 +2955,18 @@ async function runSuite6(browser) {
     await queuedNotice.waitFor();
     await showCodex(codexVisible);
     await queuedNotice.waitFor({ state: 'hidden' });
-    assert.equal(await liveFold.getAttribute('aria-expanded'), 'false');
-    await liveFold.click();
-    await main.locator('button', { hasText: 'live_work_step' }).waitFor();
+    assert.ok(!(await main.innerText()).includes('live_work_step'));
     setCodexStatus('idle');
     await waitFor(async () => (await modelChip.count()) === 1 && !(await modelChip.isDisabled()), {
       label: 'Model chip can be tapped again once Codex is idle',
     });
 
-    // Check Copilot (events.jsonl with memory skip + tool pill)
+    // Copilot hides routine calls and synthetic memory.
     await back.click();
     await page.locator('aside [role="button"]', { hasText: 'Copilot Task' }).click();
     await main.locator('.md-content strong', { hasText: 'Copilot' }).waitFor({ state: 'visible' });
     assert.equal(await main.locator('span', { hasText: /^Copilot$/ }).count(), 0, 'No repeated assistant labels');
-    await main.getByTestId('tool-fold').click();
-    await main.getByText('view · package.json').waitFor({ state: 'visible' });
+    assert.equal(await main.getByText('view · package.json').count(), 0);
     const copilotDom = await main.textContent();
     assert.ok(copilotDom.includes('Structured Copilot transcript verified.'));
     assert.ok(!copilotDom.includes('SYNTHETIC_MEMORY_SECRET_DO_NOT_SHOW'), 'Copilot synthetic memory leaked');

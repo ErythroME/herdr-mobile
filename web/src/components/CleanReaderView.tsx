@@ -884,83 +884,6 @@ function ToolDetailText({ text }: { text: string }) {
   );
 }
 
-const COMMAND_TOOL_RE = /^(?:shell|bash|exec|exec_command|shell_command|powershell|run_in_terminal|write_stdin)$/i;
-const EDIT_TOOL_RE = /^(?:edit|write|multiedit|notebookedit|apply_patch|create|str_replace|str_replace_editor|insert)$/i;
-const READ_TOOL_RE = /^(?:read|view|view image|glob|grep|ls|list|read_file|list_dir|find)$/i;
-
-/** One line for a run of tool steps: "Ran 12 commands · 2 edits · 3 reads · 4 other steps". */
-function summarizeToolSteps(tools: ChatToolCall[]): string {
-  let commands = 0;
-  let edits = 0;
-  let reads = 0;
-  let other = 0;
-  for (const tool of tools) {
-    if (COMMAND_TOOL_RE.test(tool.name)) commands++;
-    else if (EDIT_TOOL_RE.test(tool.name)) edits++;
-    else if (READ_TOOL_RE.test(tool.name)) reads++;
-    else other++;
-  }
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  const parts: string[] = [];
-  if (commands) parts.push(`Ran ${plural(commands, 'command')}`);
-  if (edits) parts.push(plural(edits, 'edit'));
-  if (reads) parts.push(plural(reads, 'read'));
-  if (other) parts.push(parts.length ? `${plural(other, 'other step')}` : plural(other, 'step'));
-  return parts.join(', ');
-}
-
-// A turn can span many assistant messages. Anchor its steps on the first tool
-// message so expanding them survives new output. Keep questions and errors in place.
-function groupTurnSteps(messages: ChatMessage[]) {
-  let steps: ChatToolCall[] | undefined;
-  return messages.map((message) => {
-    if (message.role === 'user') steps = undefined;
-    const pinned: ChatToolCall[] = [];
-    let group: ChatToolCall[] | undefined;
-    for (const tool of message.tools ?? []) {
-      if (tool.status === 'error' || QUESTION_TOOL_NAME_RE.test(tool.name.trim())) {
-        pinned.push(tool);
-      } else {
-        if (!steps) {
-          steps = [];
-          group = steps;
-        }
-        steps.push(tool);
-      }
-    }
-    return { group, pinned };
-  });
-}
-
-function ToolFold({ tools }: { tools: ChatToolCall[] }) {
-  const running = tools.filter((tool) => tool.status === 'running').length;
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="min-w-0 max-w-full">
-      <button
-        type="button"
-        data-testid="tool-fold"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="inline-flex min-h-8 max-w-full items-center gap-1.5 text-left text-xs text-muted hover:text-ink"
-      >
-        {running > 0 && <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />}
-        <span className="min-w-0 truncate">
-          {running ? `${tools.length} ${tools.length === 1 ? 'step' : 'steps'}, ${running} running` : summarizeToolSteps(tools)}
-        </span>
-        <ChevronRight
-          className={`h-3 w-3 shrink-0 text-muted transition-transform duration-150 ${open ? 'rotate-90' : ''}`}
-        />
-      </button>
-      {open && (
-        <div className="mt-1.5 flex flex-col gap-1.5 border-l border-line pl-2.5">
-          {tools.map((tool) => <ToolCallPill key={tool.id} tool={tool} />)}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function ToolCallPill({ tool }: { tool: ChatToolCall }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -1305,7 +1228,10 @@ export function CleanReaderView({
     };
   }, [hasChat, blocks, detectedImages]);
 
-  const turnSteps = useMemo(() => groupTurnSteps(chat?.messages ?? []), [chat?.messages]);
+  // Older cached transcripts can still contain routine tool calls.
+  const pinnedTools = useMemo(() => (chat?.messages ?? []).map(message =>
+    (message.tools ?? []).filter(tool => tool.status === 'error' || QUESTION_TOOL_NAME_RE.test(tool.name.trim()))
+  ), [chat?.messages]);
   const liveTailLines = useMemo(() => {
     if (pane.agent_status !== 'blocked') return [];
     return extractLiveTerminalTail(clean);
@@ -1514,12 +1440,12 @@ export function CleanReaderView({
 
   // Only the current turn can be waiting for a reply.
   const lastPrompt = chat?.messages.map((message) => message.role).lastIndexOf('user') ?? -1;
-  const currentSteps = turnSteps.slice(lastPrompt + 1);
+  const currentTools = pinnedTools.slice(lastPrompt + 1).flat();
   // Only replace a live picker when the structured card can submit this exact question.
   const followUp = effectiveBrand === 'codex' ? codexFollowUp(clean) : null;
   const pickerText = interactivePanel?.isInteractive && !chatIsCached && onAnswerCodex &&
     followUp?.kind === 'choices' ? followUp.lines.join('').replace(/\s+/g, '') : null;
-  const pickerQuestion = pickerText && currentSteps.flatMap(({ pinned }) => pinned).find(tool => {
+  const pickerQuestion = pickerText && currentTools.find(tool => {
     if (tool.name !== 'request_user_input_async' || tool.status === 'error') return false;
     const groups = parseStructuredQuestionTool(tool)?.groups;
     if (groups?.length !== 1 || !groups[0].options.length) return false;
@@ -1527,11 +1453,10 @@ export function CleanReaderView({
     const numbered = options.map((opt, i) => String(i + 1) + '.' + opt.label).join('');
     return pickerText.replace(/[›❯>](?=\d+\.)/g, '').includes((title + numbered).replace(/\s+/g, ''));
   });
-  const hasQuestion = currentSteps.some(({ pinned }) => pinned.some((tool) =>
+  const hasQuestion = currentTools.some(tool =>
     tool.status !== 'error' && parseStructuredQuestionTool(tool) &&
     (tool.status === 'running' || tool.name === 'request_user_input_async' || isQuestionAnsweredByPrompt(tool.name))
-  ));
-  const hasRunningSteps = currentSteps.some(({ group }) => group?.some((tool) => tool.status === 'running'));
+  );
   const liveActivity = !desktopControls && hasChat && chat && !chatIsCached && isWorking &&
     !queued && !interactivePanel && !hasQuestion && !followUp && !unshownTerminalErrors.length
     ? chat : null;
@@ -1574,7 +1499,7 @@ export function CleanReaderView({
               const attachedImages = messageImageMap.get(msg.id);
               const tsMs = parseTimestampMs(msg.timestamp);
               const relTime = tsMs ? formatRelativeTime(tsMs) : '';
-              const { group, pinned } = turnSteps[msgIdx];
+              const pinned = pinnedTools[msgIdx];
 
               if (msg.role === 'user') {
                 return (
@@ -1591,7 +1516,7 @@ export function CleanReaderView({
                 );
               }
 
-              if (!group && !pinned.length && !msg.text.trim() && !msg.thinking?.trim() &&
+              if (!pinned.length && !msg.text.trim() && !msg.thinking?.trim() &&
                   !attachedImages?.length && !modelChanges.has(msg.id)) return null;
 
               return (
@@ -1625,7 +1550,6 @@ export function CleanReaderView({
                   {/* Collapsible Thinking */}
                   {msg.thinking?.trim() && <ThinkingDisclosure thinking={msg.thinking} />}
 
-                  {group && <ToolFold tools={group} />}
                   {pinned.map((tool) => {
                     const questionData = parseStructuredQuestionTool(tool);
                     if (!questionData || tool.status === 'error') {
@@ -1716,7 +1640,7 @@ export function CleanReaderView({
                 ))}
               </div>
             )}
-            {desktopControls && !queued && !interactivePanel && !hasQuestion && isWorking && !hasRunningSteps && (
+            {desktopControls && !queued && !interactivePanel && !hasQuestion && isWorking && (
               <div role="status" className="flex items-center gap-2 text-sm text-muted">
                 <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
                 Working…

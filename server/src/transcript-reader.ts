@@ -88,12 +88,27 @@ const MAX_TOOL_INPUT_CHARS = 800;
 const MAX_QUESTION_TOOL_INPUT_CHARS = 4000;
 const MAX_TOOL_OUTPUT_CHARS = 1500;
 
+const QUESTION_TOOL = /^(?:ask_user|AskUserQuestion|request_user_input|request_user_input_async|send_user_message|question)$/i;
+
 function getToolInputCharLimit(toolName: string): number {
-  return /^(?:ask_user|AskUserQuestion|request_user_input|request_user_input_async|send_user_message|question)$/i.test(
-    toolName.trim(),
-  )
-    ? MAX_QUESTION_TOOL_INPUT_CHARS
-    : MAX_TOOL_INPUT_CHARS;
+  return QUESTION_TOOL.test(toolName.trim()) ? MAX_QUESTION_TOOL_INPUT_CHARS : MAX_TOOL_INPUT_CHARS;
+}
+
+// Keep the original snapshot for notifications and reports. Polls reuse unchanged snapshots.
+const readerChats = new WeakMap<ChatTranscript, ChatTranscript>();
+
+export function readerChat(chat: ChatTranscript | null): ChatTranscript | null {
+  if (!chat) return null;
+  const cached = readerChats.get(chat);
+  if (cached) return cached;
+  const messages = chat.messages.map(message => {
+    if (!message.tools?.length) return message;
+    const tools = message.tools.filter(tool => tool.status === 'error' || QUESTION_TOOL.test(tool.name.trim()));
+    return { ...message, tools: tools.length ? tools : undefined };
+  });
+  const result = { ...chat, messages };
+  readerChats.set(chat, result);
+  return result;
 }
 const MAX_THINKING_CHARS = 1200;
 const MAX_PREVIEW_CHARS = 120;

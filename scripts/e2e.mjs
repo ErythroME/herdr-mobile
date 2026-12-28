@@ -3061,14 +3061,22 @@ async function runSuite6(browser) {
       assert.ok(await sendButton.isEnabled());
 
       // A growing terminal reply appears before JSONL and is replaced by the saved Markdown.
-      const working = (await liveSocket).waitForEvent('framereceived', ({ payload }) =>
-        JSON.parse(String(payload)).snapshot?.panes?.some(p => p.pane_id === 'p-codex' && p.agent_status === 'working'));
-      setCodexStatus('working');
-      await working;
+      // Herdr may still report done while the new Codex turn is running.
+      const socket2 = await liveSocket;
+      const done = socket2.waitForEvent('framereceived', ({ payload }) =>
+        JSON.parse(String(payload)).snapshot?.panes?.some(p => p.pane_id === 'p-codex' && p.agent_status === 'done'));
+      setCodexStatus('done');
+      await done;
+      const started = socket2.waitForEvent('framereceived', ({ payload }) =>
+        JSON.parse(String(payload)).chatDelta?.turn?.state === 'running');
+      fs.appendFileSync(codexFile, JSON.stringify({
+        timestamp: new Date().toISOString(), type: 'event_msg', payload: { type: 'task_started', turn_id: 'preview' },
+      }) + '\n');
+      await started;
       const preview = main2.getByTestId('codex-reply-preview');
       const paintReply = text => setScreen('› hello codex\n• ' + text +
         '\n\n  1 background terminal running · /ps to view · /stop all\n\n› Ask Codex to do anything\n  esc to interrupt');
-      const firstFrame = (await liveSocket).waitForEvent('framereceived', ({ payload }) =>
+      const firstFrame = socket2.waitForEvent('framereceived', ({ payload }) =>
         JSON.parse(String(payload)).clean?.includes('Streaming first'));
       paintReply('Streaming first');
       await firstFrame;
@@ -3085,6 +3093,9 @@ async function runSuite6(browser) {
       }) + '\n');
       await main2.locator('.md-content strong', { hasText: 'first line' }).waitFor({ timeout: 5000 });
       assert.equal(await preview.count(), 0);
+      fs.appendFileSync(codexFile, JSON.stringify({
+        timestamp: new Date().toISOString(), type: 'event_msg', payload: { type: 'task_complete', turn_id: 'preview' },
+      }) + '\n');
       setScreen(codexVisible);
       setCodexStatus('idle');
 

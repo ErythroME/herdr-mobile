@@ -1389,9 +1389,10 @@ export function CleanReaderView({
     }
     return changes;
   }, [chat?.messages, desktopControls]);
-  const isWorking = pane.agent_status === 'working' ||
-    (!chatIsCached && pane.agent_status === 'idle' && chat?.turn?.state === 'running');
   const isBlocked = pane.agent_status === 'blocked';
+  // Herdr can still report the previous reply as done while Codex is writing the next one.
+  const isWorking = pane.agent_status === 'working' ||
+    (!chatIsCached && !isBlocked && chat?.turn?.state === 'running');
   const liveTerminalErrors = useMemo(
     () => (isAiAgent ? extractLiveTerminalErrors(clean) : []),
     [isAiAgent, clean]

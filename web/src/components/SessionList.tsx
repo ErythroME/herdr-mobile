@@ -5,6 +5,7 @@ import {
   Archive,
   ArchiveRestore,
   Bell,
+  CalendarCheck,
   Check,
   ChevronDown,
   Clock,
@@ -802,7 +803,7 @@ export function SessionList({
       <div className="flex-1 overflow-x-hidden overflow-y-auto">
         {/* Compact Native iOS-style Frosted Sticky Header */}
         <header className="inbox-header ios-glass-header pt-safe sticky top-0 z-20 border-b border-line px-3.5 pb-2.5 sm:px-4">
-          {/* Top Row: Logo + Status | Search Toggle, Bell, Tunnel, + New */}
+          {/* Top Row: Logo + Status | Daily list, Search, Bell, Tunnel, + New */}
           <div
             hidden={!desktopControls && isSearchActive}
             className="inbox-tools flex h-11 items-center justify-between gap-2 sm:h-12"
@@ -837,14 +838,23 @@ export function SessionList({
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
+              <a
+                href="/apps/daily/"
+                title="Daily list"
+                aria-label="Daily list"
+                className="flex h-7 w-7 items-center lg:h-8 lg:w-8 justify-center rounded-xl border border-line bg-white/80 text-muted transition-all hover:border-zinc-300 hover:text-ink active:scale-95"
+              >
+                <CalendarCheck className="h-4 w-4" />
+              </a>
+
               <button
                 type="button"
                 onClick={handleToggleSearch}
                 title={isSearchActive ? 'Close search' : 'Search sessions'}
                 aria-label="Search sessions"
                 aria-pressed={isSearchActive}
-                className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-all active:scale-95 ${
+                className={`flex h-7 w-7 items-center lg:h-8 lg:w-8 justify-center rounded-xl border transition-all active:scale-95 ${
                   isSearchActive
                     ? 'border-line bg-reply text-accent'
                     : 'border-line bg-white/80 text-muted hover:border-zinc-300 hover:text-ink'
@@ -862,7 +872,7 @@ export function SessionList({
                     : 'Configure push notifications'
                 }
                 aria-label="Notifications"
-                className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all active:scale-95 ${
+                className={`relative flex h-7 w-7 items-center lg:h-8 lg:w-8 justify-center rounded-xl border transition-all active:scale-95 ${
                   notificationsEnabled
                     ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800'
                     : 'border-line bg-white/80 text-muted hover:border-zinc-300 hover:text-ink'
@@ -880,7 +890,7 @@ export function SessionList({
                   onClick={onOpenTunnel}
                   title="Remote Access (DevTunnel)"
                   aria-label="Remote Tunnel"
-                  className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all active:scale-95 ${
+                  className={`relative flex h-7 w-7 items-center lg:h-8 lg:w-8 justify-center rounded-xl border transition-all active:scale-95 ${
                     tunnelActive
                       ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800'
                       : 'border-line bg-white/80 text-muted hover:border-zinc-300 hover:text-ink'
@@ -897,7 +907,7 @@ export function SessionList({
                 type="button"
                 onClick={() => onOpenNewModal(defaultNewWorkspaceId)}
                 aria-label="New Session"
-                className="flex h-9 items-center gap-1 rounded-xl bg-accent px-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-emerald-900 active:scale-95 sm:gap-1.5 sm:px-3"
+                className="flex h-7 items-center gap-1.5 rounded-xl bg-accent px-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-emerald-900 active:scale-95 lg:h-8 lg:px-2"
               >
                 <Plus className="h-5 w-5 md:h-3.5 md:w-3.5 stroke-[2.5]" />
                 {desktopControls && <span>New</span>}

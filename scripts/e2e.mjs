@@ -4822,6 +4822,9 @@ async function runSuite12(browser) {
     assert.deepEqual(await page.locator('aside header button:visible').evaluateAll(
       (buttons) => buttons.map((button) => button.getAttribute('aria-label'))
     ), ['Herdr · Copilot usage', 'Search sessions', 'Notifications', 'New Session']);
+    const dailyList = page.getByRole('link', { name: 'Daily list' });
+    assert.ok(await dailyList.isVisible());
+    assert.equal(await dailyList.getAttribute('href'), '/apps/daily/');
     await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
 
     // Open NewSessionModal at 390x844: verify ARIA dialog + Launch CTA above viewport fold

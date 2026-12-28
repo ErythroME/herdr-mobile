@@ -148,6 +148,7 @@ const VALID_READ_FORMATS = new Set<PaneReadFormat>(['text', 'ansi']);
 export interface AppServerOptions {
   host?: string;
   port?: number;
+  dailyPort?: number;
   token?: string;
   /** Extra host names browsers may use to reach this server, e.g. a reverse proxy's. */
   allowedHosts?: string[];
@@ -288,6 +289,55 @@ function sendJson(res: ServerResponse, statusCode: number, body: unknown): void 
     }
   }
   res.end(payload);
+}
+
+const DAILY_PREFIX = '/apps/daily/';
+
+async function proxyDaily(req: IncomingMessage, res: ServerResponse, url: URL, port: number): Promise<void> {
+  // The checklist requires Content-Length, even if the tunnel sent a chunked body.
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      size += chunk.length;
+      if (size > 1024 * 1024) {
+        req.resume();
+        sendJson(res, 413, { error: 'Request body too large' });
+        return;
+      }
+      chunks.push(chunk);
+    }
+  } catch {
+    res.destroy();
+    return;
+  }
+
+  // Keep bridge credentials here. Let Node generate Host for the fixed loopback destination.
+  if (url.searchParams.has('token')) url.searchParams.delete('token');
+  const headers: http.OutgoingHttpHeaders = { 'content-length': size };
+  if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
+  const upstream = http.request({
+    hostname: '127.0.0.1',
+    port,
+    method: req.method,
+    path: url.pathname.slice(DAILY_PREFIX.length - 1) + url.search,
+    headers,
+  }, (response) => {
+    res.statusCode = response.statusCode ?? 502;
+    for (const name of ['content-type', 'content-length', 'content-encoding', 'cache-control', 'content-security-policy']) {
+      const value = response.headers[name];
+      if (value !== undefined) res.setHeader(name, value);
+    }
+    response.on('error', () => res.destroy());
+    response.pipe(res);
+  });
+  upstream.setTimeout(30_000, () => upstream.destroy());
+  upstream.on('error', () => {
+    if (res.headersSent) res.destroy();
+    else sendJson(res, 502, { error: 'Daily checklist unavailable' });
+  });
+  res.on('close', () => upstream.destroy());
+  upstream.end(Buffer.concat(chunks, size));
 }
 
 function sendWsJson(ws: WebSocket, payload: unknown): void {
@@ -653,6 +703,10 @@ async function collectFolders(snapshot: HerdrSnapshot | null): Promise<FolderEnt
 export function createAppServer(options: AppServerOptions = {}): AppServerInstance {
   const host = options.host ?? '127.0.0.1';
   const configuredPort = options.port ?? 7681;
+  const dailyPort = options.dailyPort ?? Number(process.env.HERDR_WEB_DAILY_PORT ?? 8793);
+  if (!Number.isInteger(dailyPort) || dailyPort < 1 || dailyPort > 65535) {
+    throw new Error('Invalid daily checklist port');
+  }
   let boundPort = configuredPort;
 
   const authManager = new AuthManager(options.token);
@@ -3338,6 +3392,15 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     const verdict = requestGuard.check(req, 'http', pathname);
     if (!verdict.ok) {
       sendJson(res, verdict.status, { error: verdict.reason });
+      return;
+    }
+
+    if (pathname.startsWith(DAILY_PREFIX)) {
+      if (!authManager.isRequestAuthorized(req)) {
+        sendJson(res, 401, { error: 'Unauthorized' });
+        return;
+      }
+      void proxyDaily(req, res, url, dailyPort);
       return;
     }
 

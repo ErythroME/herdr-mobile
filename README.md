@@ -36,6 +36,7 @@ herdr-mobile --tunnel
 - **iPhone:** In Safari, tap **Share → Add to Home Screen**.
 - **Android:** Use Chrome’s install option.
 - **Local only:** Run `herdr-mobile` and open `http://127.0.0.1:7681`.
+- **Daily checklist:** `/apps/daily/` uses the bridge’s access checks and forwards to `127.0.0.1:8793`. To use a different local port, set `HERDR_WEB_DAILY_PORT` before starting the bridge.
 - **Named session:** Add `--session NAME`. See `herdr-mobile --help` for all options.
 - **Update:** Stop the bridge, install the new release, then restart it. The host saves your private tunnel address.
 

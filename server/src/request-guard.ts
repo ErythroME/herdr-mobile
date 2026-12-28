@@ -157,7 +157,8 @@ export function createRequestGuard(options: RequestGuardOptions = {}) {
     }
 
     const method = (req.method ?? 'GET').toUpperCase();
-    const isApi = kind === 'upgrade' || pathname.startsWith('/api/') || pathname.startsWith('/ws/');
+    const isApi = kind === 'upgrade' || pathname.startsWith('/api/') ||
+      pathname.startsWith('/ws/') || pathname.startsWith('/apps/');
     const originHeader = req.headers.origin;
     if (originHeader !== undefined && (isApi || !SAFE_METHODS.has(method)) && !isAllowedOrigin(originHeader)) {
       return { ok: false, status: 403, reason: OTHER_SITE };

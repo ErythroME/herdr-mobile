@@ -515,6 +515,74 @@ describe('herdr-web server authentication', () => {
   });
 });
 
+describe('daily checklist proxy', () => {
+  it('checks the request guard and login before forwarding the stripped path and body', async () => {
+    const requests: { path?: string; method?: string; headers: http.IncomingHttpHeaders; body: string }[] = [];
+    const daily = http.createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk);
+      requests.push({ path: req.url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString() });
+      res.writeHead(req.method === 'POST' ? 409 : 200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Set-Cookie': 'unexpected=1',
+      });
+      res.end('daily response');
+    });
+    await new Promise<void>((resolve) => daily.listen(0, '127.0.0.1', resolve));
+    const address = daily.address();
+    assert.ok(address && typeof address !== 'string');
+    const app = createTestAppServer({
+      port: 0, dailyPort: address.port, token: 'test-login',
+      herdrClient: new MockHerdrClient(), autoConnectHerdr: false,
+    });
+    try {
+      const { port } = await app.start();
+      const base = `http://127.0.0.1:${port}/apps/daily/`;
+      const authorization = 'Bearer test-login';
+      assert.equal((await fetch(base)).status, 401);
+      assert.equal((await fetch(base + 'labels', { method: 'POST' })).status, 401);
+      assert.equal((await fetch(base, { headers: { authorization, origin: 'https://other.example' } })).status, 403);
+      assert.equal(requests.length, 0);
+
+      const page = await fetch(base, { headers: { cookie: 'herdr_web_token=test-login' } });
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get('content-type'), 'text/html; charset=utf-8');
+      assert.equal(page.headers.get('cache-control'), 'no-store');
+      assert.equal(page.headers.get('set-cookie'), null);
+      assert.equal(await page.text(), 'daily response');
+      assert.equal(requests[0].path, '/');
+      assert.equal(requests[0].headers.cookie, undefined);
+
+      const body = '{"label":"保存"}';
+      const post = await fetch(base + 'api/labels?tag=a%2Fb&tag=b', {
+        method: 'POST',
+        headers: { authorization, 'content-type': 'application/json', origin: new URL(base).origin },
+        body,
+      });
+      assert.equal(post.status, 409);
+      assert.equal(await post.text(), 'daily response');
+      const saved = requests[1];
+      assert.equal(saved.method, 'POST');
+      assert.equal(saved.path, '/api/labels?tag=a%2Fb&tag=b');
+      assert.equal(saved.body, body);
+      assert.equal(saved.headers['content-type'], 'application/json');
+      assert.equal(saved.headers['content-length'], String(Buffer.byteLength(body)));
+      assert.equal(saved.headers.host, `127.0.0.1:${address.port}`);
+      assert.equal(saved.headers.authorization, undefined);
+      assert.equal(saved.headers.origin, undefined);
+
+      await fetch(base + 'archive?token=test-login&date=2026-01-01');
+      assert.equal(requests[2].path, '/archive?date=2026-01-01');
+      await new Promise<void>((resolve) => daily.close(() => resolve()));
+      assert.equal((await fetch(base, { headers: { authorization } })).status, 502);
+    } finally {
+      if (daily.listening) daily.close();
+      await app.close();
+    }
+  });
+});
+
 describe('herdr-web REST API with mocked HerdrClient', () => {
   it('only sends past queued Codex questions to the same empty main input', async () => {
     const mock = new MockHerdrClient();

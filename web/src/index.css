@@ -344,16 +344,18 @@
   .inbox-tools { height: 60px; }
   .inbox-tools img { display: none; }
   .inbox-tools h1 { font-size: 22px; letter-spacing: -.6px; }
-  .inbox-tools button {
+  .inbox-tools :is(button, a) {
+    width: 40px;
+    height: 44px;
+    color: var(--color-body);
     background: transparent;
     border: 0;
     box-shadow: none;
     border-radius: 0;
   }
 
-  .inbox-tools button { width: 40px; height: 44px; color: var(--color-body); }
   .inbox-tools button[aria-pressed="true"], .inbox-tools button:last-child { color: var(--color-accent); }
-  .inbox-tools button svg { width: 20px; height: 20px; }
+  .inbox-tools svg { width: 20px; height: 20px; }
   .session-actions > button { padding: 8px 0; background: transparent; border: none; border-radius: 0; }
   .session-actions > button > div:first-child { background: none; color: #394340; }
   .session-actions > button p:first-child { font-size: 16px; font-weight: 500; }

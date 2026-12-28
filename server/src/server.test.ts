@@ -7855,7 +7855,7 @@ describe('HTTP compression, differential pane_output, and tail/incremental JSONL
         (m) => m.type === 'pane_output' && m.paneId === 'pane-agent',
         3000,
       );
-      ws.send(JSON.stringify({ type: 'subscribe_pane', paneId: 'pane-agent' }));
+      ws.send(JSON.stringify({ type: 'subscribe_pane', paneId: 'pane-agent', chatDelta: true }));
       const firstOut = await firstOutPromise;
 
       assert.equal(firstOut.revision, 1);
@@ -7870,6 +7870,7 @@ describe('HTTP compression, differential pane_output, and tail/incremental JSONL
       assert.equal(firstChat.sessionId, sessionId);
       assert.equal(firstChat.messages.length, 2);
       assert.equal(firstChat.messages[1].text, 'All unit tests passed.');
+      assert.ok(!('tools' in firstChat.messages[1]));
 
       // Update ONLY terminal ansi/clean without touching the JSONL session file
       const secondOutPromise = waitForWsMessage(
@@ -7893,16 +7894,24 @@ describe('HTTP compression, differential pane_output, and tail/incremental JSONL
       const resultPromise = waitForWsMessage(ws, (m) => m.type === 'pane_output' && m.revision === 3);
       const result = JSON.stringify({
         type: 'user',
-        message: { content: [{ type: 'tool_result', tool_use_id: 'tool-diff', content: 'report ready' }] },
+        message: { content: [{ type: 'tool_result', tool_use_id: 'tool-diff', is_error: true, content: 'report missing' }] },
       });
       await fs.promises.appendFile(sessionFile, `${result}\n`);
       const resultOut = await resultPromise;
       assert.equal(resultOut.ansiUnchanged, true);
       assert.equal(resultOut.cleanUnchanged, true);
-      const resultChat = resultOut.chat as { messages: Array<{ tools?: Array<{ status: string; output: string }> }> };
-      assert.equal(resultChat.messages.length, 2);
-      assert.equal(resultChat.messages[1].tools?.[0].status, 'done');
-      assert.equal(resultChat.messages[1].tools?.[0].output, 'report ready');
+      assert.equal(resultOut.chat, undefined);
+      const delta = resultOut.chatDelta as { baseRevision: number; messages: [number, { tools: { status: string; output: string }[] }] };
+      assert.equal(delta.baseRevision, 2);
+      assert.equal(delta.messages[0], 0);
+      assert.equal(delta.messages[1].tools[0].status, 'error');
+      assert.equal(delta.messages[1].tools[0].output, 'report missing');
+
+      // Resume with an independent snapshot, even after the poller has been disposed.
+      ws.send(JSON.stringify({ type: 'client_presence', visible: false }));
+      const resumed = waitForWsMessage(ws, m => m.type === 'pane_output' && !!m.chat);
+      ws.send(JSON.stringify({ type: 'client_presence', visible: true }));
+      assert.equal((await resumed).revision, 1);
     } finally {
       ws?.close();
       await app.close();

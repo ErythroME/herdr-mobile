@@ -713,12 +713,12 @@ export function App() {
 
   // Subscribe to active pane output when in Chat or Term view
   useEffect(() => {
-    if (viewMode === 'tui' || !selectedPaneId) {
+    if (viewMode === 'tui' || !selectedPaneId || (!desktopControls && mobileScreen === 'list')) {
       subscribePane(null);
       return;
     }
     subscribePane(selectedPaneId, 500);
-  }, [activeMachineId, selectedPaneId, viewMode, subscribePane]);
+  }, [activeMachineId, selectedPaneId, viewMode, subscribePane, desktopControls, mobileScreen]);
 
   // Cmd/Ctrl+K quick switcher shortcut
   useEffect(() => {

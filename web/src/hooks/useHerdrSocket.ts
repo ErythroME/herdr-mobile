@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { api, getWsUrl } from '../api';
 import type {
+  ChatTranscript,
   HerdrClientMessage,
   HerdrServerMessage,
   HerdrSnapshot,
@@ -184,6 +185,7 @@ export function useHerdrSocket(
         ws.send(
           JSON.stringify({
             type: 'subscribe_pane',
+            chatDelta: true,
             machineId: mid,
             paneId: subscribedRef.current.paneId,
             lines: subscribedRef.current.lines ?? 400,
@@ -199,6 +201,8 @@ export function useHerdrSocket(
       fetchMachinesFallback();
     };
 
+    // Decode ordered frames before React batches updates. A new socket starts without a base.
+    let base: { machineId: string; paneId: string; revision: number; chat: ChatTranscript | null } | undefined;
     ws.onmessage = (event) => {
       if (wsRef.current !== ws) return;
       let msg: HerdrServerMessage;
@@ -257,6 +261,21 @@ export function useHerdrSocket(
         case 'pane_output': {
           const msgMachineId = msg.machineId ?? 'local';
           if (msgMachineId !== activeMachineIdRef.current) return;
+          const previous = base?.machineId === msgMachineId && base.paneId === msg.paneId ? base : undefined;
+          let nextChat = msg.chatUnchanged ? previous?.chat ?? null : msg.chat ?? null;
+          if (msg.chatDelta) {
+            const { baseRevision, messages, ...metadata } = msg.chatDelta;
+            const prior = previous?.chat;
+            if (!prior || previous?.revision !== baseRevision || prior.sessionId !== metadata.sessionId ||
+                prior.source !== metadata.source || messages.some(m => typeof m === 'number' && !prior.messages[m])) {
+              if (subscribedRef.current.paneId === msg.paneId) {
+                ws.send(JSON.stringify({ type: 'subscribe_pane', machineId: msgMachineId, ...subscribedRef.current, chatDelta: true }));
+              }
+              return;
+            }
+            nextChat = { ...metadata, messages: messages.map(m => typeof m === 'number' ? prior.messages[m] : m) };
+          }
+          base = { machineId: msgMachineId, paneId: msg.paneId, revision: msg.revision, chat: nextChat };
           setPaneOutputs((prev) => {
             const current = prev[msg.paneId];
             const canReusePrev =
@@ -271,10 +290,6 @@ export function useHerdrSocket(
               canReusePrev && msg.cleanUnchanged && msg.clean === undefined
                 ? current.clean
                 : (msg.clean ?? '');
-            const nextChat =
-              canReusePrev && msg.chatUnchanged && msg.chat === undefined
-                ? (current.chat ?? null)
-                : (msg.chat ?? null);
             const prevInline = current?.inlineImages ?? [];
             const nextInline = msg.inlineImages ?? [];
             const sameInline =
@@ -513,6 +528,7 @@ export function useHerdrSocket(
       subscribedRef.current = { paneId, lines };
       sendRaw({
         type: 'subscribe_pane',
+        chatDelta: true,
         machineId: activeMachineIdRef.current,
         paneId,
         lines,

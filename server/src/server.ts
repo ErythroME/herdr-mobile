@@ -248,7 +248,8 @@ interface HerdrClientSocketMeta {
   subscribedPaneId: string | null;
   lines?: number;
   selectSeq: number;
-  visible: boolean;
+  visible?: boolean;
+  chatDelta?: boolean;
   pushEndpoint: string | null;
 }
 
@@ -1504,6 +1505,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
         state.lastAnsi = ansi;
         state.lastClean = clean;
         state.lastInlineImages = inlineImages;
+        const previous = state.lastChat;
         state.lastChat = chat;
         state.revision += 1;
         state.lastTs = now;
@@ -1549,13 +1551,27 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
         }
 
         const fullMsg = initialTarget ? JSON.stringify(fullPayload) : null;
-        const deltaMsg = JSON.stringify(deltaPayload);
+        // References are indices in the preceding snapshot, even when the 80-row window slides.
+        let compactMsg: string | undefined;
+        let deltaMsg: string | undefined;
         for (const ws of state.subscribers) {
           if (ws.readyState === WebSocket.OPEN) {
             if (initialTarget && ws === initialTarget && fullMsg !== null) {
               ws.send(fullMsg);
+            } else if (chatChanged && previous && chat && previous.source === chat.source &&
+                previous.sessionId === chat.sessionId && herdrSockets.get(ws)?.chatDelta) {
+              if (!compactMsg) {
+                const indices = new Map(previous.messages.map((message, index) => [message.id, index]));
+                const messages = chat.messages.map(message => {
+                  const index = indices.get(message.id);
+                  return index !== undefined && isDeepStrictEqual(previous.messages[index], message) ? index : message;
+                });
+                compactMsg = JSON.stringify({ ...deltaPayload, chat: undefined,
+                  chatDelta: { ...chat, messages, baseRevision: state.revision - 1 } });
+              }
+              ws.send(compactMsg);
             } else {
-              ws.send(deltaMsg);
+              ws.send(deltaMsg ??= JSON.stringify(deltaPayload));
             }
           }
         }
@@ -1579,8 +1595,12 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
       state.unchangedCount += 1;
     } finally {
       state.polling = false;
+      // A temporary disconnect or a switching menu can end a poll early.
+      scheduleAfterPoll(state, changed);
     }
+  }
 
+  function scheduleAfterPoll(state: PanePollState, changed: boolean): void {
     if (state.disposed || state.subscribers.size === 0) return;
 
     if (state.nudgeRequested) {
@@ -1608,7 +1628,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     meta.subscribedPaneId = paneId;
     meta.lines = lines;
 
-    if (!paneId) return;
+    if (!paneId || meta.visible === false) return;
 
     const key = panePollerKey(machineId, paneId);
     let state = panePollers.get(key);
@@ -1733,7 +1753,6 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
       machineId: 'local',
       subscribedPaneId: null,
       selectSeq: 0,
-      visible: false,
       pushEndpoint: null,
     };
     herdrSockets.set(ws, meta);
@@ -1837,8 +1856,13 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
 
       const type = msg.type;
       if (type === 'client_presence') {
-        if (typeof msg.visible === 'boolean') {
+        if (typeof msg.visible === 'boolean' && msg.visible !== meta.visible) {
+          const wasHidden = meta.visible === false;
           meta.visible = msg.visible;
+          if (meta.subscribedPaneId) {
+            if (!msg.visible) unsubscribeSocketFromPane(ws, meta.machineId, meta.subscribedPaneId);
+            else if (wasHidden) subscribeSocketToPane(ws, meta.subscribedPaneId, meta.lines);
+          }
         }
         if (typeof msg.pushEndpoint === 'string' && msg.pushEndpoint.trim()) {
           meta.pushEndpoint = msg.pushEndpoint.trim();
@@ -2005,6 +2029,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
       }
 
       if (type === 'subscribe_pane') {
+        meta.chatDelta = msg.chatDelta === true;
         const { paneId, lines } = parseSubscription(msg);
         retrySubscription = null;
         subscribeSocketToPane(ws, paneId, lines);

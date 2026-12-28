@@ -345,6 +345,7 @@ export type HerdrServerMessage =
       ansiUnchanged?: boolean;
       cleanUnchanged?: boolean;
       chatUnchanged?: boolean;
+      chatDelta?: Omit<ChatTranscript, 'messages'> & { baseRevision: number; messages: (ChatMessage | number)[] };
       revision: number;
       ts: number;
       inlineImages?: InlineImage[];
@@ -367,7 +368,7 @@ export type HerdrServerMessage =
 
 export type HerdrClientMessage =
   | { type: 'select_machine'; machineId: string }
-  | { type: 'subscribe_pane'; machineId?: string; paneId: string | null; lines?: number }
+  | { type: 'subscribe_pane'; machineId?: string; paneId: string | null; lines?: number; chatDelta?: boolean }
   | { type: 'refresh_snapshot'; machineId?: string }
   | { type: 'client_presence'; visible: boolean; pushEndpoint?: string | null }
   | { type: 'pane_keys'; machineId?: string; paneId: string; keys: string[] }

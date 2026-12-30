@@ -1,0 +1,28 @@
+name: Auto squash-merge Joey PRs
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.user.login == 'xwang985' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Squash and merge PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          for i in 1 2 3; do
+            if gh pr merge "$PR_NUMBER" --repo "$REPO" --squash; then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1

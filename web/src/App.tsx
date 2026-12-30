@@ -1297,6 +1297,17 @@ export function App() {
   // herdr can show one pane on its own only on this computer.
   const tuiPaneId = activeMachineId === 'local' ? (activePane?.pane_id ?? null) : null;
   const showSessionDetails = viewMode !== 'tui' || (tuiMode === 'pane' && Boolean(tuiPaneId));
+  // On desktop, the Terminal tab opens the same live session view as the phone, so it scrolls
+  // the session's full history. Remote machines can't stream a pane, so they keep the snapshot view.
+  const isLiveTerminal =
+    desktopControls && Boolean(activePane) && viewMode === 'tui' && tuiMode === 'pane' && Boolean(tuiPaneId);
+  // Not a hook: App returns early above for some screens.
+  const openTerminalTab = () => {
+    if (tuiPaneId) handleOpenRawTui(tuiPaneId);
+    else setViewMode('terminal');
+  };
+  const isViewTabActive = (id: ViewMode) =>
+    viewMode === id || (id === 'terminal' && isLiveTerminal);
 
   return (
     <div className="app-shell flex bg-canvas text-ink">
@@ -1443,7 +1454,7 @@ export function App() {
                     <><Terminal aria-hidden className="h-4 w-4" />Terminal</>
                   )}
                 </button>
-              ) : viewMode === 'tui' ? (
+              ) : viewMode === 'tui' && !isLiveTerminal ? (
                 <button
                   type="button"
                   onClick={() => setViewMode('clean')}
@@ -1456,11 +1467,11 @@ export function App() {
                   {VIEW_MODES.map(({ id, label }) => (
                     <button
                       key={id}
-                      aria-pressed={viewMode === id}
+                      aria-pressed={isViewTabActive(id)}
                       type="button"
-                      onClick={() => setViewMode(id)}
+                      onClick={() => (id === 'terminal' ? openTerminalTab() : setViewMode(id))}
                       className={`h-8 rounded-lg px-2.5 text-xs font-medium sm:px-3 ${
-                        viewMode === id ? 'bg-accent text-white' : 'text-muted hover:text-ink'
+                        isViewTabActive(id) ? 'bg-accent text-white' : 'text-muted hover:text-ink'
                       }`}
                     >
                       {label}
@@ -1735,7 +1746,7 @@ export function App() {
                   recordPaneInteraction(activeMachineId, activePane.pane_id);
                 }}
                 onQuickPrompt={handleSendPrompt}
-                onSwitchToTerm={desktopControls ? () => setViewMode('terminal') : undefined}
+                onSwitchToTerm={desktopControls ? openTerminalTab : undefined}
               />
             ) : (
               <Suspense

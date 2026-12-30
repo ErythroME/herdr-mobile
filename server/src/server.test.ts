@@ -7867,7 +7867,7 @@ describe('HTTP compression, differential pane_output, and tail/incremental JSONL
             role: 'assistant',
             content: [
               { type: 'text', text: 'All unit tests passed.' },
-              { type: 'tool_use', id: 'tool-diff', name: 'Read', input: { file_path: 'report' } },
+              { type: 'tool_use', id: 'tool-diff', name: 'AskUserQuestion', input: { questions: [{ question: 'Show report?' }] } },
             ],
           },
         }),
@@ -7918,13 +7918,13 @@ describe('HTTP compression, differential pane_output, and tail/incremental JSONL
       assert.equal(firstOut.chatUnchanged, undefined);
       const firstChat = firstOut.chat as {
         sessionId: string;
-        messages: Array<{ role: string; text: string }>;
+        messages: Array<{ role: string; text: string; tools?: { name: string }[] }>;
       } | null;
       assert.ok(firstChat);
       assert.equal(firstChat.sessionId, sessionId);
       assert.equal(firstChat.messages.length, 2);
       assert.equal(firstChat.messages[1].text, 'All unit tests passed.');
-      assert.ok(!('tools' in firstChat.messages[1]));
+      assert.equal(firstChat.messages[1].tools?.[0].name, 'AskUserQuestion');
 
       // Update ONLY terminal ansi/clean without touching the JSONL session file
       const secondOutPromise = waitForWsMessage(
@@ -7944,7 +7944,7 @@ describe('HTTP compression, differential pane_output, and tail/incremental JSONL
       assert.equal(secondOut.ansi, '\x1b[32mSpinner 2\x1b[0m');
       assert.equal(secondOut.clean, 'Spinner 2');
 
-      // Tool results update an existing message without advancing its timestamp or the viewport.
+      // A failed question disappears without advancing the message timestamp or the viewport.
       const resultPromise = waitForWsMessage(ws, (m) => m.type === 'pane_output' && m.revision === 3);
       const result = JSON.stringify({
         type: 'user',
@@ -7955,11 +7955,11 @@ describe('HTTP compression, differential pane_output, and tail/incremental JSONL
       assert.equal(resultOut.ansiUnchanged, true);
       assert.equal(resultOut.cleanUnchanged, true);
       assert.equal(resultOut.chat, undefined);
-      const delta = resultOut.chatDelta as { baseRevision: number; messages: [number, { tools: { status: string; output: string }[] }] };
+      const delta = resultOut.chatDelta as { baseRevision: number; messages: [number, { text: string }] };
       assert.equal(delta.baseRevision, 2);
       assert.equal(delta.messages[0], 0);
-      assert.equal(delta.messages[1].tools[0].status, 'error');
-      assert.equal(delta.messages[1].tools[0].output, 'report missing');
+      assert.equal(delta.messages[1].text, 'All unit tests passed.');
+      assert.ok(!('tools' in delta.messages[1]));
 
       // Resume with an independent snapshot, even after the poller has been disposed.
       ws.send(JSON.stringify({ type: 'client_presence', visible: false }));

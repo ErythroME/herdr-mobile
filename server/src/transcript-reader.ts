@@ -103,7 +103,7 @@ export function readerChat(chat: ChatTranscript | null): ChatTranscript | null {
   if (cached) return cached;
   const messages = chat.messages.map(message => {
     if (!message.tools?.length) return message;
-    const tools = message.tools.filter(tool => tool.status === 'error' || QUESTION_TOOL.test(tool.name.trim()));
+    const tools = message.tools.filter(tool => tool.status !== 'error' && QUESTION_TOOL.test(tool.name.trim()));
     return { ...message, tools: tools.length ? tools : undefined };
   });
   const result = { ...chat, messages };

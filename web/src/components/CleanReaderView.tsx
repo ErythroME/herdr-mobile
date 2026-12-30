@@ -13,7 +13,6 @@ import {
   WifiOff,
   Sparkles,
   Terminal,
-  XCircle,
 } from 'lucide-react';
 import type { ChatMessage, ChatToolCall, ChatTranscript, DetectedImage, PaneInfo } from '../types';
 import {
@@ -909,8 +908,6 @@ function ToolCallPill({ tool }: { tool: ChatToolCall }) {
   const statusIcon =
     tool.status === 'done' ? (
       <Check className="h-3.5 w-3.5 shrink-0 text-emerald-800 stroke-[2.5]" />
-    ) : tool.status === 'error' ? (
-      <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-800" />
     ) : (
       <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-violet-800" />
     );
@@ -926,11 +923,9 @@ function ToolCallPill({ tool }: { tool: ChatToolCall }) {
         onClick={() => hasDetails && setOpen((v) => !v)}
         disabled={!hasDetails}
         className={`inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[12px] transition-colors ${
-          tool.status === 'error'
-            ? 'border-rose-500/25 bg-rose-500/[0.08] text-rose-800'
-            : tool.status === 'running'
-              ? 'border-violet-500/25 bg-violet-500/[0.08] text-violet-800'
-              : 'border-line bg-white text-body'
+          tool.status === 'running'
+            ? 'border-violet-500/25 bg-violet-500/[0.08] text-violet-800'
+            : 'border-line bg-white text-body'
         } ${hasDetails ? 'cursor-pointer hover:border-zinc-300 hover:bg-subtle active:scale-[0.99]' : 'cursor-default'}`}
       >
         {statusIcon}
@@ -1232,7 +1227,7 @@ export function CleanReaderView({
 
   // Older cached transcripts can still contain routine tool calls.
   const pinnedTools = useMemo(() => (chat?.messages ?? []).map(message =>
-    (message.tools ?? []).filter(tool => tool.status === 'error' || QUESTION_TOOL_NAME_RE.test(tool.name.trim()))
+    (message.tools ?? []).filter(tool => tool.status !== 'error' && QUESTION_TOOL_NAME_RE.test(tool.name.trim()))
   ), [chat?.messages]);
   const liveTailLines = useMemo(() => {
     if (pane.agent_status !== 'blocked') return [];
@@ -1448,7 +1443,7 @@ export function CleanReaderView({
   const pickerText = interactivePanel?.isInteractive && !chatIsCached && onAnswerCodex &&
     followUp?.kind === 'choices' ? followUp.lines.join('').replace(/\s+/g, '') : null;
   const pickerQuestion = pickerText && currentTools.find(tool => {
-    if (tool.name !== 'request_user_input_async' || tool.status === 'error') return false;
+    if (tool.name !== 'request_user_input_async') return false;
     const groups = parseStructuredQuestionTool(tool)?.groups;
     if (groups?.length !== 1 || !groups[0].options.length) return false;
     const { title, options } = groups[0];
@@ -1456,7 +1451,7 @@ export function CleanReaderView({
     return pickerText.replace(/[›❯>](?=\d+\.)/g, '').includes((title + numbered).replace(/\s+/g, ''));
   });
   const hasQuestion = currentTools.some(tool =>
-    tool.status !== 'error' && parseStructuredQuestionTool(tool) &&
+    parseStructuredQuestionTool(tool) &&
     (tool.status === 'running' || tool.name === 'request_user_input_async' || isQuestionAnsweredByPrompt(tool.name))
   );
   const liveActivity = !desktopControls && hasChat && chat && !chatIsCached && isWorking &&
@@ -1554,7 +1549,7 @@ export function CleanReaderView({
 
                   {pinned.map((tool) => {
                     const questionData = parseStructuredQuestionTool(tool);
-                    if (!questionData || tool.status === 'error') {
+                    if (!questionData) {
                       return <ToolCallPill key={tool.id} tool={tool} />;
                     }
                     const isCodexQuestion = tool.name === 'request_user_input_async';

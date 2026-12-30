@@ -2666,20 +2666,16 @@ async function runSuite6(browser) {
     assert.ok(!codexDom.includes('HIDDEN_WRAPPER_JUNK'), 'Codex wrapper leaked');
     assert.ok(!codexDom.includes('OpenAI Codex (v0.1.0)'), 'Codex raw banner leaked');
 
-    // Routine tools stay out of the payload, but questions and failed commands remain usable.
+    // Chat keeps questions but omits commands, including failures.
     const { chat } = await (await fetch(srv.baseUrl + '/api/pane/p-codex/messages')).json();
     const tools = chat.messages.flatMap(message => message.tools ?? []);
     assert.ok(tools.some(tool => tool.name === 'request_user_input_async'));
-    assert.ok(tools.some(tool => tool.status === 'error'));
-    assert.ok(tools.every(tool => tool.status === 'error' || tool.name === 'request_user_input_async'));
+    assert.ok(tools.every(tool => tool.status !== 'error' && tool.name === 'request_user_input_async'));
     assert.ok(!codexDom.includes('tools.exec_command'), 'Raw exec script leaked into a tool row');
-    const failedRow = main.locator('button', { hasText: 'Shell · npm test -- --grep fold' });
-    await failedRow.waitFor({ state: 'visible' });
+    assert.ok(!codexDom.includes('npm test -- --grep fold'));
+    assert.ok(!codexDom.includes('FOLD_FAILURE_DETAIL'));
     assert.equal(await main.getByTestId('tool-fold').count(), 0);
     assert.ok(!(await main.textContent()).includes('Shell · git status --short'));
-    await failedRow.click();
-    await main.locator('pre', { hasText: 'FOLD_FAILURE_DETAIL' }).waitFor({ state: 'visible' });
-    assert.ok((await main.textContent()).includes('[exit code 1]'), 'Failed command shows its exit code');
 
     assert.ok(!(await main.innerText()).includes('live_work_step'));
     // Verify Codex request_user_input_async renders as a clickable structured question card

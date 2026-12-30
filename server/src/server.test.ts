@@ -74,8 +74,10 @@ import {
   extractHostConnectionsFromJson,
   extractTunnelIdFromListJson,
   forgetTunnelUrl,
+  machineTunnelLabel,
   parseDevtunnelJsonOutput,
   rememberTunnelUrl,
+  tunnelIdHost,
   type DevtunnelJsonResult,
   type TunnelReconnectingEvent,
 } from './tunnel-manager.js';
@@ -1261,11 +1263,11 @@ describe('devtunnel URL extraction helper', () => {
       assert.equal(status.running, true);
       assert.equal(status.url, 'https://fallback42-7681.euw.devtunnels.ms');
 
-      assert.deepEqual(jsonCalls[0], ['list', '-l', 'herdr-web', '--json']);
+      assert.deepEqual(jsonCalls[0], ['list', '-l', machineTunnelLabel('herdr-web'), '--json']);
       assert.deepEqual(jsonCalls[1], [
         'create',
         '-l',
-        'herdr-web',
+        machineTunnelLabel('herdr-web'),
         '-e',
         '30d',
         '-d',
@@ -1275,7 +1277,7 @@ describe('devtunnel URL extraction helper', () => {
       assert.deepEqual(jsonCalls[2], [
         'create',
         '-l',
-        'herdr-web',
+        machineTunnelLabel('herdr-web'),
         '-d',
         'Herdr Mobile Web',
         '--json',
@@ -1320,7 +1322,7 @@ describe('devtunnel URL extraction helper', () => {
           data: {
             tunnels: [
               { tunnelId: 'other99', clusterId: 'usw2', labels: ['other-app'] },
-              { tunnelId: 'reuse77', clusterId: 'usw2', labels: ['HERDR-WEB'] },
+              { tunnelId: 'reuse77', clusterId: 'usw2', labels: [machineTunnelLabel('herdr-web').toUpperCase()] },
             ],
           },
           errorText: null,
@@ -1363,7 +1365,7 @@ describe('devtunnel URL extraction helper', () => {
         'reuse77.usw2',
       );
       assert.deepEqual(jsonCalls, [
-        ['list', '-l', 'herdr-web', '--json'],
+        ['list', '-l', machineTunnelLabel('herdr-web'), '--json'],
         ['show', 'reuse77.usw2', '--json'],
         // An existing port is switched once to keep the browser's real Origin.
         ['port', 'update', 'reuse77.usw2', '-p', '7681', '--origin-header', 'unchanged', '--json'],
@@ -1377,6 +1379,32 @@ describe('devtunnel URL extraction helper', () => {
       await manager.stop();
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("labels the tunnel per computer and never reuses another computer's", () => {
+    assert.equal(machineTunnelLabel('herdr-web', 'DESKTOP-GI2S5VG'), 'herdr-web-host-desktop-gi2s5vg');
+    assert.equal(machineTunnelLabel('herdr-web', 'Alice’s MacBook.local'), 'herdr-web-host-alice-s-macbook-local');
+    assert.equal(machineTunnelLabel('herdr-web-public', '%%%'), 'herdr-web-public-host-unknown');
+    const long = machineTunnelLabel('herdr-web', 'x'.repeat(80));
+    assert.ok(long.length <= 50 && /^[a-z0-9-]+[a-z0-9]$/.test(long));
+    assert.notEqual(machineTunnelLabel('herdr-web', 'laptop'), machineTunnelLabel('herdr-web', 'desktop'));
+
+    // The other computer's tunnel (old shared label, or its own label) is not picked up.
+    const others = {
+      tunnels: [
+        { tunnelId: 'shared1.asse', labels: ['herdr-web'] },
+        { tunnelId: 'laptop1.asse', labels: [machineTunnelLabel('herdr-web', 'laptop')] },
+      ],
+    };
+    assert.equal(extractTunnelIdFromListJson(others, machineTunnelLabel('herdr-web', 'desktop')), null);
+  });
+
+  it("derives a tunnel's ID address for a port", () => {
+    assert.equal(tunnelIdHost('neat-dog-dsfd7qf.asse', 7681), 'neat-dog-dsfd7qf-7681.asse.devtunnels.ms');
+    assert.equal(tunnelIdHost('Own1.USW2', 3000), 'own1-3000.usw2.devtunnels.ms');
+    assert.equal(tunnelIdHost('no-cluster', 7681), null);
+    assert.equal(tunnelIdHost('evil.example.com', 7681), null);
+    assert.equal(tunnelIdHost(null, 7681), null);
   });
 
   it('keeps saved tunnelId on transient show timeout, and recreates on explicit 404 NotFound', async () => {
@@ -2271,6 +2299,28 @@ describe('TunnelManager without an access token', () => {
     ].join('\n');
     assert.equal(extractDevtunnelUrls(output, 7681).browserUrl, 'https://multi-7681.usw2.devtunnels.ms');
     assert.equal(extractDevtunnelUrls(output).browserUrl, 'https://multi-9000.usw2.devtunnels.ms');
+  });
+
+  it('trusts the hosted tunnel under its ID address too', async () => {
+    // devtunnel serves the port at a random address; the tunnel-ID address reaches the same port.
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-tunnel-alias-'));
+    const configPath = path.join(tmp, 'tunnel.json');
+    fs.writeFileSync(configPath, JSON.stringify({
+      privateTunnelId: 'neat-dog-x.asse', privatePorts: [7681], originKept: { 'neat-dog-x.asse': [7681] },
+    }) + '\n');
+    const mockSpawn = (() => createFakeChildProcess('https://wnl1bdq5-7681.asse.devtunnels.ms')) as unknown as typeof spawn;
+    const manager = new TunnelManager({ port: 7681, configPath, spawnFn: mockSpawn, runJsonFn: fakeCli().runJsonFn });
+    try {
+      assert.deepEqual(manager.getOwnTunnelHosts(), [], 'nothing before it hosts');
+      assert.equal((await manager.start(false, 2000)).running, true);
+      assert.deepEqual(manager.getOwnTunnelHosts(), [
+        'wnl1bdq5-7681.asse.devtunnels.ms',
+        'neat-dog-x-7681.asse.devtunnels.ms',
+      ]);
+    } finally {
+      await manager.stop();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it('also trusts a tunnel kept alive by `npm run tunnel` for the same port, and nothing else', () => {

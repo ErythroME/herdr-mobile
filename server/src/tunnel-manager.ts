@@ -91,6 +91,26 @@ export function isTunnelUrlForPort(url: string | null | undefined, port: number)
   return new RegExp(`^https://[a-z0-9-]+-${port}\\.[a-z0-9]+\\.devtunnels\\.ms/?$`, 'i').test(url.trim());
 }
 
+/**
+ * The devtunnel label that marks this computer's tunnel. All of a user's computers share one
+ * account, so a bare label would let a second computer find and host the first one's tunnel;
+ * devtunnel then serves one host at a time and the phone lands on whichever connected last.
+ * Labels allow letters, digits, `-`, `_` and `=`, up to 50 characters.
+ */
+export function machineTunnelLabel(base: string, hostname: string = os.hostname()): string {
+  const slug = hostname.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'unknown';
+  return `${base}-host-${slug}`.slice(0, 50).replace(/-+$/, '');
+}
+
+/**
+ * The tunnel-ID address of a port (`name-7681.cluster.devtunnels.ms` for `name.cluster`).
+ * devtunnel answers on it as well as on the port's own address, so a phone may open either.
+ */
+export function tunnelIdHost(tunnelId: string | null | undefined, port: number): string | null {
+  const match = /^([a-z0-9][a-z0-9-]*)\.([a-z0-9]+)$/i.exec(tunnelId?.trim() ?? '');
+  return match ? `${match[1]}-${port}.${match[2]}.devtunnels.ms`.toLowerCase() : null;
+}
+
 function hostOfUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
@@ -262,10 +282,8 @@ export function extractTunnelIdFromListJson(
         (label) => typeof label === 'string' && label.trim().toLowerCase() === targetLabel,
       );
     });
-    if (matched) {
-      const matchedId = extractTunnelIdFromJson(matched);
-      if (matchedId) return matchedId;
-    }
+    // Never fall back to an unlabelled pick: it may be another computer's tunnel.
+    return matched ? extractTunnelIdFromJson(matched) : null;
   }
 
   for (const entry of entries) {
@@ -502,7 +520,8 @@ export class TunnelManager extends EventEmitter {
 
   /**
    * Host names of this user's own tunnels to this port: the one this process hosts, plus one
-   * kept alive by `npm run tunnel` in another terminal. Pages there are this app's own.
+   * kept alive by `npm run tunnel` in another terminal. The hosted one also answers on its
+   * tunnel-ID address. Pages there are this app's own.
    */
   getOwnTunnelHosts(): string[] {
     const now = Date.now();
@@ -513,8 +532,14 @@ export class TunnelManager extends EventEmitter {
         host: isTunnelUrlForPort(savedUrl, this.port) ? hostOfUrl(savedUrl) : null,
       };
     }
-    const hosts = [hostOfUrl(this.getKnownUrl()), this.savedHostCache.host];
-    return hosts.filter((h): h is string => Boolean(h));
+    const knownUrl = this.getKnownUrl();
+    const hosts = [
+      hostOfUrl(knownUrl),
+      // The same tunnel under its ID address (`neat-dog-x-7681.asse…` beside `wnl1bdq5-7681.asse…`).
+      knownUrl ? tunnelIdHost(this.activeTunnelId, this.port) : null,
+      this.savedHostCache.host,
+    ];
+    return [...new Set(hosts.filter((h): h is string => Boolean(h)))];
   }
 
   getStatus(): TunnelStatus {
@@ -789,7 +814,8 @@ export class TunnelManager extends EventEmitter {
     const portsKey: 'anonymousPorts' | 'privatePorts' = anonymous
       ? 'anonymousPorts'
       : 'privatePorts';
-    const label = anonymous ? 'herdr-web-public' : 'herdr-web';
+    // Per computer: another computer's tunnel on the same account must never be found and reused.
+    const label = machineTunnelLabel(anonymous ? 'herdr-web-public' : 'herdr-web');
     let tunnelId = this.configuredTunnelId || saved[savedKey] || null;
     let existingInfo: Record<string, unknown> | null = null;
 

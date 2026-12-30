@@ -1292,7 +1292,7 @@ export function App() {
   }
 
   const activeTitle = activePane ? getPaneTitle(activePane, activeTab) : 'Connecting to session…';
-  const activeStatus = activePane ? getStatusMeta(activePane.agent_status) : null;
+  const activeStatus = activePane ? getStatusMeta(activePane) : null;
   const activeFolder = activePane ? basenamePath(activePane.cwd) : '';
   // herdr can show one pane on its own only on this computer.
   const tuiPaneId = activeMachineId === 'local' ? (activePane?.pane_id ?? null) : null;

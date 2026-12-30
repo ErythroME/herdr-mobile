@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { agentNotice, type NoticeState } from './agent-notice.js';
+import { agentNotice, backgroundTasks, type NoticeState } from './agent-notice.js';
 import { parseCodexJsonlContent } from './transcript-reader.js';
+
+test('only count live CLI footer tasks, including wrapped and mixed counters', () => {
+  assert.equal(backgroundTasks('❯ \n────\n ⏵⏵ auto mode on · 2 shells, 1 local agent', false), 3);
+  assert.equal(backgroundTasks('❯ \n────\n 1 background task running', false), 1);
+  assert.equal(backgroundTasks('2 shells ran\n❯ \n────\n auto mode on', false), 0);
+  assert.equal(backgroundTasks('› Ask anything\n 1 background terminal\n running · /ps to view', true), 1);
+  assert.equal(backgroundTasks('Working (17m 34s • esc to interrupt) · 6 background ter…\n  └ Tip: shortcuts\n\n\n› Ask anything', true), 6);
+  assert.equal(backgroundTasks('  2 background terminals running · /ps to view · /stop to close\n\n› Ask anything', true), 2);
+  assert.equal(backgroundTasks('• No background terminals running.\n› Ask anything', true), 0);
+});
 
 function history() {
   const events: string[] = [];

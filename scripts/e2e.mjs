@@ -703,6 +703,21 @@ async function runSuite1(browser) {
       { label: 'Backend sessions by recency, then Web App' },
     );
 
+    // A finished transcript can still have live shells in the CLI footer.
+    client.paneContent['p-new'] = { clean: '❯ \n────\n ⏵⏵ auto mode on · 2 shells' };
+    client.emit('event', { type: 'snapshot_refresh' });
+    const active = page.locator('aside [data-activity="working"]', { hasText: 'api-gateway' });
+    await active.waitFor();
+    assert.doesNotMatch(await active.innerText(), /2 (bg|background)/);
+    await page.locator('aside h3', { hasText: 'api-gateway' }).click();
+    const counter = page.locator('main').getByText('2 background', { exact: true });
+    await counter.waitFor();
+    client.paneContent['p-new'].clean = '❯ \n────\n auto mode on';
+    client.emit('event', { type: 'snapshot_refresh' });
+    await counter.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Back to sessions' }).click();
+    await page.locator('aside').waitFor();
+
     // Verify legacy-cache displays '3d ago' and was NOT floated by cost-state mtime
     const oldCardText = await page.locator('aside [role="button"]', { hasText: 'legacy-cache' }).textContent();
     assert.ok(

@@ -394,7 +394,8 @@ export interface StatusMeta {
   pulse: boolean;
 }
 
-export function getStatusMeta(status?: AgentStatus): StatusMeta {
+export function getStatusMeta({ agent_status: status, backgroundTasks }: PaneInfo): StatusMeta {
+  if (backgroundTasks && status !== 'blocked') status = 'working';
   switch (status) {
     case 'blocked':
       return {

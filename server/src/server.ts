@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { discoverMachineAgents, isSafeAgentKind } from './agent-catalog.js';
 import { ArchiveManager } from './archive-manager.js';
-import { agentNotice, type NoticeState } from './agent-notice.js';
+import { agentNotice, backgroundTasks, type NoticeState } from './agent-notice.js';
 import { readLocalReport } from './local-report.js';
 import { localWorkMap, validWorkChange, WorkMapConflict, type WorkMapProvider } from './work-map.js';
 import { hasTeachingLink, localTeaching, TeachingConflict, validSubmission, type TeachingProvider } from './teaching.js';
@@ -214,6 +214,7 @@ class AgentNotReadyError extends Error {
 }
 
 interface MachineRuntimeState {
+  footerPanes: Map<string, HerdrPane>;
   cachedSnapshot: HerdrSnapshot | null;
   cachedPreviews: Record<string, string>;
   paneActivity: Record<string, number>;
@@ -805,6 +806,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
     if (!state) {
       state = {
         cachedSnapshot: null,
+        footerPanes: new Map(),
         cachedPreviews: {},
         paneActivity: {},
         lastPreviewRefreshAt: 0,
@@ -993,6 +995,35 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
       return mState.cachedPreviews;
     }
 
+    // A completion can arrive inside the preview throttle window. Check changed
+    // screens first, even when the transcript already supplies a preview.
+    const screens = new Map<string, string>();
+    const previous = mState.footerPanes;
+    const current = new Map<string, HerdrPane>();
+    await Promise.all(snapshot.panes.map(async pane => {
+      const id = pane.pane_id ?? pane.id;
+      const agent = paneAgentName(pane);
+      if (!id || pane.exited || !/codex|claude/.test(agent)) return;
+      const prior = previous.get(id);
+      const last = prior && prior.terminal_id === pane.terminal_id &&
+        prior.agent_session?.value === pane.agent_session?.value ? prior : undefined;
+      current.set(id, pane);
+      if (last && pane.revision != null && pane.revision === last.revision &&
+          pane.agent_status === last.agent_status && pane.agent_status !== 'working' && !last.backgroundTasks) return;
+      try {
+        const screen = await client.readPane(id, { source: 'visible', format: 'text', strip_ansi: true });
+        screens.set(id, screen);
+        const codex = agent.includes('codex');
+        pane.backgroundTasks = backgroundTasks(codex ? focusedCodexText(screen) : screen, codex) || undefined;
+      } catch {
+        // Keep the previous count until the terminal is readable again.
+        pane.backgroundTasks = last?.backgroundTasks;
+        current.delete(id);
+        if (last) current.set(id, last);
+      }
+    }));
+    if (mState.cachedSnapshot === snapshot) mState.footerPanes = current;
+
     if (machine.isLocal) {
       const dbPath = transcriptReaderOptions?.codexGoalsDbPath ??
         (client instanceof HerdrClient ? path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'goals_1.sqlite') : null);
@@ -1038,7 +1069,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
             }
             // Use 'visible' (never 'recent' with lines) so background preview
             // refreshes never trigger Herdr's alternate-screen synthetic scrolling.
-            const text = await client.readPane(paneId, {
+            const text = screens.get(paneId) ?? await client.readPane(paneId, {
               source: 'visible',
               format: 'text',
               strip_ansi: true,
@@ -1127,8 +1158,9 @@ export function createAppServer(options: AppServerOptions = {}): AppServerInstan
       const remembered = runtime.codexPaneChats.get(paneId);
       const chat = codex && remembered?.identity === codexPaneIdentity(pane, codex) ? remembered.chat : undefined;
       const state = notices.get(key) ?? {};
-      if (state.status !== undefined && state.status !== status) touchPaneActivity(machineId, paneId, Date.now());
+      const previous = state.status;
       const notice = agentNotice(state, status, pane, chat);
+      if (previous !== undefined && previous !== state.status) touchPaneActivity(machineId, paneId, Date.now());
       notices.set(key, state);
       if (notice) {
         const title = resolvePaneNotificationTitle(pane, snapshot);

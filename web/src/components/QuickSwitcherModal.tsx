@@ -189,7 +189,7 @@ export function QuickSwitcherModal({
             items.map((pane, idx) => {
               const tab = tabsById.get(pane.tab_id);
               const agent = getAgentMeta(pane, tab);
-              const status = getStatusMeta(pane.agent_status);
+              const status = getStatusMeta(pane);
               const folder = basenamePath(pane.cwd);
               const highlighted = idx === activeIndex;
 

@@ -6165,6 +6165,10 @@ describe('Web Push (VAPID) notifications & user preferences', () => {
       // 7. Transition blocked -> done triggers push when notifyDone: true
       mock.snapshot.panes[1].agent_status = 'done';
       mock.snapshot.agents[1].agent_status = 'done';
+      mock.paneContent['pane-2'].clean = '› Ask anything\n 2 background terminals running · /ps to view';
+      const pending = await (await fetch(`${baseUrl}/api/snapshot`)).json();
+      assert.equal(pending.snapshot.panes[1].backgroundTasks, 2);
+      assert.equal(sent.length, 0);
       mock.paneContent['pane-2'] = { ansi: 'All 42 tests passed', clean: 'All 42 tests passed' };
       await fetch(`${baseUrl}/api/snapshot`);
       await waitUntil(() => sent.length === 1);

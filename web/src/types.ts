@@ -35,6 +35,7 @@ export interface CodexGoal {
 }
 
 export interface PaneInfo {
+  backgroundTasks?: number;
   goal?: CodexGoal;
   pane_id: string;
   terminal_id?: string;

@@ -29,6 +29,7 @@ export interface HerdrAgentSession {
 }
 
 export interface HerdrPane {
+  backgroundTasks?: number;
   pane_id?: string;
   id?: string;
   workspace_id?: string;

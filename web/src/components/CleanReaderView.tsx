@@ -1028,7 +1028,7 @@ function duration(ms: number) {
   return Math.floor(seconds / 3600) + 'h ' + Math.floor(seconds / 60) % 60 + 'm';
 }
 
-function LiveActivity({ chat, connected }: { chat: ChatTranscript; connected: boolean }) {
+function LiveActivity({ chat, connected, background }: { chat: ChatTranscript; connected: boolean; background?: number }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!connected) return;
@@ -1045,7 +1045,9 @@ function LiveActivity({ chat, connected }: { chat: ChatTranscript; connected: bo
   const running = activity?.state === 'running' || activity?.state === 'waiting';
   const last = activity?.updatedAt || chat.updatedAt;
   const quiet = last > 0 && now - last >= 90000;
-  const label = !connected ? 'Disconnected' : activity?.label || 'Working…';
+  const label = !connected ? 'Disconnected' : background
+    ? `${background} background${running ? ' / ' + activity.label : ''}`
+    : activity?.label || 'Working…';
   const time = !connected || !last ? '' : quiet ? 'No update for ' + duration(now - last)
     : running ? duration(now - activity.startedAt) : duration(now - last) + ' ago';
   const Icon = !connected ? WifiOff : quiet || activity?.state === 'error' ? AlertCircle : Loader2;
@@ -1342,7 +1344,7 @@ export function CleanReaderView({
     }
     return changes;
   }, [chat?.messages, desktopControls]);
-  const isWorking = pane.agent_status === 'working' ||
+  const isWorking = (!!pane.backgroundTasks && pane.agent_status !== 'blocked') || pane.agent_status === 'working' ||
     (!chatIsCached && pane.agent_status === 'idle' && chat?.turn?.state === 'running');
   const isBlocked = pane.agent_status === 'blocked';
   const liveTerminalErrors = useMemo(
@@ -1643,7 +1645,7 @@ export function CleanReaderView({
             {desktopControls && !queued && !interactivePanel && !hasQuestion && isWorking && (
               <div role="status" className="flex items-center gap-2 text-sm text-muted">
                 <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
-                Working…
+                {pane.backgroundTasks ? `${pane.backgroundTasks} background` : 'Working…'}
               </div>
             )}
 
@@ -1835,7 +1837,7 @@ export function CleanReaderView({
         )}
       </div>
 
-      {liveActivity && <LiveActivity chat={liveActivity} connected={connected} />}
+      {liveActivity && <LiveActivity chat={liveActivity} connected={connected} background={pane.backgroundTasks} />}
       {showJumpButton && (
         <button
           type="button"

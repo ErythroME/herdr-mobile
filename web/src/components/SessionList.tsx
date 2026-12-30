@@ -313,7 +313,7 @@ export function SessionList({
       if (archivedSet.has(p.pane_id)) continue;
       totalNonArchived++;
       const isBlocked = p.agent_status === 'blocked';
-      const isWorking = p.agent_status === 'working';
+      const isWorking = getStatusMeta(p).status === 'working';
       if (isBlocked) anyBlocked = true;
       if (isWorking) anyWorking = true;
 
@@ -354,9 +354,10 @@ export function SessionList({
         continue;
       }
       all++;
-      if (p.agent_status === 'working' || p.agent_status === 'blocked') active++;
+      const { status } = getStatusMeta(p);
+      if (status === 'working' || status === 'blocked') active++;
       if (p.agent_status === 'blocked') blocked++;
-      if (p.agent_status === 'done') done++;
+      if (status === 'done') done++;
     }
     return { all, active, blocked, done, archived };
   }, [workspaceScopedPanes, archivedSet]);
@@ -369,17 +370,14 @@ export function SessionList({
         if (!isArchived) return false;
       } else {
         if (isArchived) return false;
-        if (
-          filter === 'active' &&
-          pane.agent_status !== 'working' &&
-          pane.agent_status !== 'blocked'
-        ) {
+        const { status } = getStatusMeta(pane);
+        if (filter === 'active' && status !== 'working' && status !== 'blocked') {
           return false;
         }
         if (filter === 'blocked' && pane.agent_status !== 'blocked') {
           return false;
         }
-        if (filter === 'done' && pane.agent_status !== 'done') {
+        if (filter === 'done' && status !== 'done') {
           return false;
         }
       }
@@ -425,7 +423,7 @@ export function SessionList({
         if (seq > maxSeq) maxSeq = seq;
         if (archivedSet.has(p.pane_id)) continue;
         if (p.agent_status === 'blocked') blocked++;
-        if (p.agent_status === 'working') working++;
+        if (getStatusMeta(p).status === 'working') working++;
       }
       return { id, label, number, panes: wsPanes, blocked, working, maxTs, maxSeq, order };
     };
@@ -608,7 +606,7 @@ export function SessionList({
     const ws = workspacesById.get(pane.workspace_id);
     const wsLabel = ws ? ws.label || `Workspace ${ws.number}` : '';
     const agent = getAgentMeta(pane, tab);
-    const status = getStatusMeta(pane.agent_status);
+    const status = getStatusMeta(pane);
     const display = getPaneDisplayInfo(pane, tab);
     const folder = basenamePath(pane.cwd);
     const preview = previews[pane.pane_id]?.trim();
@@ -717,7 +715,7 @@ export function SessionList({
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                     <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   </span>
-                  Working
+                  {status.label}
                 </span>
               ) : status.status === 'done' ? (
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-medium text-emerald-800">

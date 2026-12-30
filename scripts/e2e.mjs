@@ -2581,9 +2581,24 @@ async function runSuite6(browser) {
           at: Math.floor(Date.now() / 1000) };
       }) };
     };
+    const mapChanges = [];
+    const workMapProvider = async change => {
+      if (change) {
+        mapChanges.push(change);
+        return { id: change.id, message: '已调整优先级。' };
+      }
+      const item = {
+        id: 'goal', version: 'v1', title: 'Check release readiness', group: 'Release',
+        priority: mapChanges.length ? 'high' : 'normal', actor: 'Team', state: 'Open', reason: 'New',
+        acceptance: 'Confirm in target environment', evidence: 'Preview ready', next_step: 'Verify sample',
+        updated: 100, links: [], goals: [], can_undo: !!mapChanges.length,
+      };
+      return { slot: '14:00', focus: '看变化', check: [item.id], groups: [{ name: item.group, frequency: '每天三次', items: [item] }] };
+    };
     const srv = await startIsolatedServer(tmpDir, {
       herdrClient: client,
       teachingProvider,
+      workMapProvider,
       transcriptReaderOptions: {
         claudeProjectsDir,
         codexSessionsDir,
@@ -3125,10 +3140,24 @@ async function runSuite6(browser) {
       fs.appendFileSync(codexFile, JSON.stringify({
         timestamp: new Date().toISOString(), type: 'response_item',
         payload: { type: 'message', id: 'answer-teaching', role: 'assistant',
-          content: [{ type: 'output_text', text: '[Review decisions](' + teachingHref + ')' }] },
+          content: [{ type: 'output_text', text: '[Review decisions](' + teachingHref + ') [Work map](http://127.0.0.1:8789/map)' }] },
       }) + '\n');
       const review = main2.getByRole('link', { name: 'Review decisions', exact: true });
       await review.waitFor({ timeout: 5000 });
+      client.snapshot.workspaces.push({ workspace_id: 'ws-map', number: 2, label: 'WorkAgent', pane_count: 0, tab_count: 0 });
+      await main2.getByRole('link', { name: 'Work map' }).click();
+      const map = page2.getByRole('dialog', { name: '工作核对' });
+      await map.getByText('Check release readiness').waitFor();
+      await map.getByText('工作全貌', { exact: true }).click();
+      await map.getByText('调整', { exact: true }).click();
+      await map.getByLabel('这次调整属于').selectOption('decide');
+      await map.getByLabel('优先级').selectOption('high');
+      await assertNoHorizontalOverflow(page2, MOBILE_VIEWPORT.width);
+      assert.deepEqual(mapChanges, []);
+      await map.getByText('保存调整', { exact: true }).click();
+      await map.getByText('已调整优先级。').waitFor();
+      assert.deepEqual(mapChanges, [{ id: 'goal', version: 'v1', note: '', action: 'decide', priority: 'high' }]);
+      await map.getByRole('button', { name: '返回', exact: true }).click();
       const requestTeaching = (sessionId, href) => fetch(srv.baseUrl + '/api/pane/p-codex/teaching', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId, messageId: 'answer-teaching', href }),
@@ -3250,24 +3279,9 @@ async function runSuite7(browser) {
       { enableSendInput: true },
     );
 
-    const mapChanges = [];
-    const workMapProvider = async change => {
-      if (change) {
-        mapChanges.push(change);
-        return { id: change.id, message: '已调整优先级。' };
-      }
-      const item = {
-        id: 'goal', version: 'v1', title: 'Check release readiness', group: 'Release',
-        priority: mapChanges.length ? 'high' : 'normal', actor: 'Team', state: 'Open', reason: 'New',
-        acceptance: 'Confirm in target environment', evidence: 'Preview ready', next_step: 'Verify sample',
-        updated: 100, links: [], goals: [], can_undo: !!mapChanges.length,
-      };
-      return { slot: '14:00', focus: '看变化', check: [item.id], groups: [{ name: item.group, frequency: '每天三次', items: [item] }] };
-    };
     const panes = createFakePaneStreams();
     const srv = await startIsolatedServer(tmpDir, {
       herdrClient: client,
-      workMapProvider,
       paneStreamFactory: panes.factory,
     });
     app = srv.app;
@@ -3456,7 +3470,7 @@ async function runSuite7(browser) {
 
     await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
     await page.close();
-    await checkLegacyTeachingPane(await ctx.newPage(), client, srv.baseUrl, cwdShell, mapChanges);
+    await checkLegacyTeachingPane(await ctx.newPage(), client, srv.baseUrl, cwdShell);
     ctx.assertNoErrors();
   } finally {
     if (ctx) await ctx.context.close().catch(() => {});
@@ -3465,7 +3479,7 @@ async function runSuite7(browser) {
   }
 }
 
-async function checkLegacyTeachingPane(page, client, baseUrl, cwd, mapChanges) {
+async function checkLegacyTeachingPane(page, client, baseUrl, cwd) {
   // Only the live form belongs in the mobile list. A shell can retain the same tab title after exit.
   const workspace_id = 'ws-teaching';
   client.snapshot.workspaces.push({ workspace_id, number: 2, label: 'WorkAgent', pane_count: 2, tab_count: 2 });
@@ -3501,21 +3515,10 @@ async function checkLegacyTeachingPane(page, client, baseUrl, cwd, mapChanges) {
   const mapHeaders = { 'X-Herdr-Work-Map': '1', 'Content-Type': 'application/json' };
   assert.equal((await fetch(mapUrl + '?machine=remote', { headers: mapHeaders })).status, 403);
   assert.equal((await fetch(mapUrl, { method: 'POST', headers: mapHeaders, body: '{"action":"dispatch"}' })).status, 400);
-  await page.getByRole('button', { name: '核对工作', exact: true }).click();
-  const map = page.getByRole('dialog', { name: '工作核对' });
-  await map.getByText('Check release readiness').waitFor();
-  await map.getByText('工作全貌', { exact: true }).click();
-  await map.getByText('调整', { exact: true }).click();
-  await map.getByLabel('这次调整属于').selectOption('decide');
-  await map.getByLabel('优先级').selectOption('high');
-  await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
-  assert.deepEqual(mapChanges, []);
-  await map.getByText('保存调整', { exact: true }).click();
-  await map.getByText('已调整优先级。').waitFor();
-  assert.deepEqual(mapChanges, [{ id: 'goal', version: 'v1', note: '', action: 'decide', priority: 'high' }]);
-  await map.getByRole('button', { name: '返回', exact: true }).click();
   assert.deepEqual(writes(), []);
   const card = page.locator('aside [role="button"] h3', { hasText: /^教学反馈$/ });
+  await card.first().waitFor();
+  assert.equal(await page.getByRole('button', { name: '核对工作', exact: true }).count(), 0);
   await card.click({ timeout: 5000 });
   const main = page.locator('main');
   await main.getByText(question.question, { exact: true }).waitFor({ timeout: 5000 });
@@ -4823,7 +4826,7 @@ async function runSuite12(browser) {
     ), ['Herdr · Copilot usage', 'Search sessions', 'Notifications', 'New Session']);
     const dailyList = page.getByRole('link', { name: 'Daily list' });
     assert.ok(await dailyList.isVisible());
-    assert.equal(await dailyList.getAttribute('href'), '/apps/daily/');
+    assert.equal(await dailyList.getAttribute('href'), '/apps/daily/?preview=1');
     await assertNoHorizontalOverflow(page, MOBILE_VIEWPORT.width);
 
     // Open NewSessionModal at 390x844: verify ARIA dialog + Launch CTA above viewport fold

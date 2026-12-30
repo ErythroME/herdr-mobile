@@ -46,7 +46,6 @@ import {
 } from '../utils/format';
 import { useDesktopControls } from '../hooks/useDesktopControls';
 import { CopilotUsage } from './CopilotUsage';
-import { WorkMap } from './WorkMap';
 import { SessionActionSheet } from './SessionActionSheet';
 
 // Herdr Radar's text symbols work without a terminal icon font.
@@ -145,7 +144,17 @@ export function SessionList({
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
-  const [mapOpen, setMapOpen] = useState(false);
+  const [openingDaily, setOpeningDaily] = useState(false);
+  useEffect(() => {
+    if (!openingDaily) return;
+    const reset = () => setOpeningDaily(false);
+    window.addEventListener('pageshow', reset);
+    const timeout = window.setTimeout(reset, 30000);
+    return () => {
+      window.removeEventListener('pageshow', reset);
+      window.clearTimeout(timeout);
+    };
+  }, [openingDaily]);
   const [actionPaneId, setActionPaneId] = useState<string | null>(null);
   const [, setTimeTick] = useState(0);
 
@@ -585,12 +594,6 @@ export function SessionList({
   const showFlatWorkspacePill =
     selectedWorkspaceId === 'all' && !showGroupHeaders && workspaces.length > 1;
   const isSearchActive = searchOpen || query.length > 0;
-  const workMap = activeMachineId === 'local' && filter !== 'archived' && !isSearchActive &&
-    workspaces.some(w => w.label === 'WorkAgent' && (selectedWorkspaceId === 'all' || selectedWorkspaceId === w.workspace_id));
-  const mapButton = workMap && (
-    <button type="button" className="min-h-11 px-2 text-sm font-medium text-accent"
-      onClick={() => setMapOpen(true)}>核对工作</button>
-  );
   const searchSwipe = useSwipeBack(isSearchActive && !usageOpen && !actionPane ? handleToggleSearch : undefined);
   const usageSwipe = useSwipeBack(() => setUsageOpen(false));
 
@@ -838,12 +841,16 @@ export function SessionList({
 
             <div className="flex shrink-0 items-center gap-0.5 lg:gap-1">
               <a
-                href="/apps/daily/"
+                href="/apps/daily/?preview=1"
+                aria-busy={openingDaily}
+                onClick={event => {
+                  if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) setOpeningDaily(true);
+                }}
                 title="Daily list"
                 aria-label="Daily list"
                 className="flex h-7 w-7 items-center lg:h-8 lg:w-8 justify-center rounded-xl border border-line bg-white/80 text-muted transition-all hover:border-zinc-300 hover:text-ink active:scale-95"
               >
-                <CalendarCheck className="h-4 w-4" />
+                {openingDaily ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarCheck className="h-4 w-4" />}
               </a>
 
               <button
@@ -1342,7 +1349,6 @@ export function SessionList({
           )}
 
           {/* Workspace Groups or Flat Recent Cards */}
-          {(!showGroupHeaders || !groupedWorkspaces.some(g => g.label === 'WorkAgent')) && mapButton}
           {sortedFilteredPanes.length > 0 ? (
             showGroupHeaders ? (
               <div className={desktopControls ? 'space-y-4' : 'space-y-2'}>
@@ -1388,7 +1394,6 @@ export function SessionList({
                           )}
                         </button>
 
-                        {section.label === 'WorkAgent' && mapButton}
                         <button
                           type="button"
                           onClick={() => onOpenNewModal(section.id)}
@@ -1545,7 +1550,6 @@ export function SessionList({
         </div>
       </div>
 
-      {mapOpen && activeMachineId === 'local' && <WorkMap onClose={() => setMapOpen(false)} />}
       {usageOpen && !isRemoteMachine && (
         <dialog
           {...usageSwipe}

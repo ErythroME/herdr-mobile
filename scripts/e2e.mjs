@@ -3317,7 +3317,7 @@ async function runSuite7(browser) {
       'Shell pane must NOT route commands to promptAgent',
     );
 
-    // Only desktop offers the separate snapshot view.
+    // The desktop Terminal tab opens the same live session as mobile.
     const terminalTab = page.locator('main header button[aria-pressed]', { hasText: /^Terminal$/ });
     assert.equal(await terminalTab.count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Session actions' }).count(), 0);
@@ -3325,6 +3325,9 @@ async function runSuite7(browser) {
     await terminalTab.click();
     const terminal = page.locator('main .xterm');
     await terminal.waitFor();
+    await waitFor(() => panes.streams.length === 1, { label: 'desktop opened the session pane stream' });
+    assert.equal(panes.streams[0].opts.paneId, 'p-shell');
+    assert.equal(await terminalTab.getAttribute('aria-pressed'), 'true');
     const actions = page.getByRole('button', { name: 'Session actions' });
     await actions.click();
     const scrolling = page.getByRole('checkbox', { name: 'Horizontal scrolling' });
@@ -3336,9 +3339,12 @@ async function runSuite7(browser) {
     await scrolling.uncheck();
     await actions.click();
     await page.setViewportSize(MOBILE_VIEWPORT);
+    await terminalTab.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Back to chat' }).click();
     await terminal.waitFor({ state: 'detached' });
-    assert.equal(await terminalTab.count(), 0);
-    assert.equal(panes.streams.length, 0, 'Returning to mobile must not take over the terminal');
+    await waitFor(() => panes.streams[0].closed, { label: 'leaving the desktop session releases its stream' });
+    panes.streams.shift();
+    assert.equal(panes.streams.length, 0, 'Resizing must not open a second stream');
     await page.locator('button[aria-label="Switch to live keys mode"]').click();
 
     const liveInput = page.locator('input[placeholder="Live keys (type / IME)…"]');
